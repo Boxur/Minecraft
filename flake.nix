@@ -1,0 +1,18 @@
+{
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86-64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+    in
+    {
+      devShells.${system}.default = pkgs.mkShell {
+        nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
+        buildInputs = [ pkgs.vulkan-headers pkgs.vulkan-loader ];
+      };
+    };
+  
+}
+  
