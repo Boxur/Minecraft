@@ -9,8 +9,15 @@
     in
     {
       devShells.${system}.default = pkgs.mkShell {
-        nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
-        buildInputs = [ pkgs.vulkan-headers pkgs.vulkan-loader ];
+        nativeBuildInputs = [
+          pkgs.cmake
+          pkgs.pkg-config
+        ];
+        buildInputs = [
+          pkgs.vulkan-headers
+          pkgs.vulkan-loader
+          pkgs.libx11
+        ];
       };
     };
   
