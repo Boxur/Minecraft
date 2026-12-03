@@ -1,0 +1,18 @@
+#include "mc/minecraft.hpp"
+#include "mc/window.hpp"
+#include <print>
+
+namespace mc {
+Minecraft::Minecraft() : window_("Boxur::Minecraft") {}
+
+Minecraft::~Minecraft() {}
+
+void Minecraft::Run() {
+  while (true) {
+    auto event = window_.GetNextEvent();
+    std::println("{}", event.type);
+    if (event.type == 33)
+      break;
+  }
+}
+} // namespace mc
