@@ -3,11 +3,12 @@
 #include <print>
 
 namespace mc {
+
 Minecraft::Minecraft() : window_("Boxur::Minecraft") {}
 
 Minecraft::~Minecraft() {}
 
-void Minecraft::Run() {
+auto Minecraft::Run() -> void {
   while (true) {
     auto event = window_.GetNextEvent();
     std::println("{}", event.type);
@@ -15,4 +16,5 @@ void Minecraft::Run() {
       break;
   }
 }
+
 } // namespace mc

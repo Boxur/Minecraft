@@ -9,16 +9,17 @@
 #include <string>
 
 namespace mc {
+
 class Vulkan {
 private:
-  void CreateSurface(Display *display, ::Window window);
-  void CreateInstance();
+  auto CreateSurface(Display *display, ::Window window) -> void;
+  auto CreateInstance() -> void;
 
 public:
   Vulkan();
   ~Vulkan();
-  void Setup(std::string app_name, Display *display, Window window);
-  void UnregisterX11();
+  auto Setup(std::string app_name, Display *display, Window window) -> void;
+  auto UnregisterX11() -> void;
 
 private:
   std::string app_name_{};
@@ -26,8 +27,9 @@ private:
   vk::Instance instance_{};
   vk::SurfaceKHR surface_{};
 
-  bool instance_present_{true};
+  bool instance_present_{false};
 };
+
 } // namespace mc
 
 #endif

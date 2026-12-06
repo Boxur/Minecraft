@@ -4,15 +4,18 @@
 #include "mc/window.hpp"
 
 namespace mc {
-class Minecraft {
-  Window window_;
 
+class Minecraft {
 public:
   Minecraft();
   ~Minecraft();
 
-  void Run();
+  auto Run() -> void;
+
+private:
+  Window window_;
 };
+
 } // namespace mc
 
 #endif

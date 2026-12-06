@@ -16,10 +16,12 @@
 #include <vulkan/vulkan_structs.hpp>
 
 namespace mc {
+
 Vulkan::Vulkan() {}
+
 Vulkan::~Vulkan() { UnregisterX11(); }
 
-void Vulkan::CreateSurface(Display *display, Window window) {
+auto Vulkan::CreateSurface(Display *display, Window window) -> void {
   vk::XlibSurfaceCreateInfoKHR create_info{{}, display, window};
   if (instance_.createXlibSurfaceKHR(&create_info, nullptr, &surface_) !=
       vk::Result::eSuccess) [[unlikely]] {
@@ -28,7 +30,7 @@ void Vulkan::CreateSurface(Display *display, Window window) {
   }
 }
 
-void Vulkan::CreateInstance() {
+auto Vulkan::CreateInstance() -> void {
 
   std::array<const char *, 2> extentions{vk::KHRSurfaceExtensionName,
                                          vk::KHRXlibSurfaceExtensionName};
@@ -52,24 +54,26 @@ void Vulkan::CreateInstance() {
   }
 }
 
-void Vulkan::Setup(std::string app_name, Display *display, Window window) {
+auto Vulkan::Setup(std::string app_name, Display *display, Window window)
+    -> void {
   app_name_ = app_name;
   CreateInstance();
   CreateSurface(display, window);
+  instance_present_ = true;
 
   auto devices =
       std::move(PhysicalDeviceManager::GetPhysicalDevices(instance_));
 
   std::println("{}", devices.size());
 
-  std::tuple<vk::PhysicalDevice, std::size_t, std::size_t> device =
+  auto device =
       PhysicalDeviceManager::ChoosePhysicalDevice(devices, surface_)
           .or_else(
               [](const std::string &err)
                   -> std::expected<
                       std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>,
                       std::byte> {
-                std::println("asdfsdf{}", err);
+                std::println("{}", err);
                 std::abort();
                 return {};
               })
@@ -77,7 +81,7 @@ void Vulkan::Setup(std::string app_name, Display *display, Window window) {
   std::println("{} {}", std::get<1>(device), std::get<2>(device));
 }
 
-void Vulkan::UnregisterX11() {
+auto Vulkan::UnregisterX11() -> void {
   if (!instance_present_)
     return;
 

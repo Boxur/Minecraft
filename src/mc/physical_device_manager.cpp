@@ -12,13 +12,14 @@
 #include <vulkan/vulkan_structs.hpp>
 
 namespace mc {
-std::vector<vk::PhysicalDevice>
-PhysicalDeviceManager::GetPhysicalDevices(const vk::Instance &instance) {
+
+auto PhysicalDeviceManager::GetPhysicalDevices(const vk::Instance &instance)
+    -> std::vector<vk::PhysicalDevice> {
   return instance.enumeratePhysicalDevices();
 }
 
-bool PhysicalDeviceManager::IsPhysicalDeviceDiscreteGPU(
-    const vk::PhysicalDevice &device) {
+auto PhysicalDeviceManager::IsPhysicalDeviceDiscreteGPU(
+    const vk::PhysicalDevice &device) -> bool {
   vk::PhysicalDeviceProperties2 physical_device_properties_buffer =
       device.getProperties2();
   const vk::PhysicalDeviceProperties &properties =
@@ -29,14 +30,15 @@ bool PhysicalDeviceManager::IsPhysicalDeviceDiscreteGPU(
   return false;
 }
 
-inline std::vector<vk::QueueFamilyProperties2>
-PhysicalDeviceManager::GetPhysicalDeviceQueueFamilyProperties(
-    const vk::PhysicalDevice &device) {
+auto PhysicalDeviceManager::GetPhysicalDeviceQueueFamilyProperties(
+    const vk::PhysicalDevice &device)
+    -> std::vector<vk::QueueFamilyProperties2> {
   return device.getQueueFamilyProperties2();
 }
 
-std::optional<std::size_t> PhysicalDeviceManager::ChooseGraphicsQueueFamily(
-    const std::vector<vk::QueueFamilyProperties2> &queue_families) {
+auto PhysicalDeviceManager::ChooseGraphicsQueueFamily(
+    const std::vector<vk::QueueFamilyProperties2> &queue_families)
+    -> std::optional<std::size_t> {
 
   for (std::size_t i = 0; i < queue_families.size(); ++i) {
     const auto &queue_family_properties =
@@ -48,9 +50,9 @@ std::optional<std::size_t> PhysicalDeviceManager::ChooseGraphicsQueueFamily(
   return {};
 }
 
-std::optional<std::size_t> PhysicalDeviceManager::ChooseSurfaceQueueFamily(
+auto PhysicalDeviceManager::ChooseSurfaceQueueFamily(
     const vk::PhysicalDevice &device, std::size_t queue_family_count,
-    vk::SurfaceKHR surface) {
+    vk::SurfaceKHR surface) -> std::optional<std::size_t> {
 
   for (std::size_t i{}; i < queue_family_count; ++i) {
     vk::Bool32 supported{device.getSurfaceSupportKHR(i, surface)};
@@ -60,9 +62,9 @@ std::optional<std::size_t> PhysicalDeviceManager::ChooseSurfaceQueueFamily(
   return {};
 }
 
-std::tuple<std::uint8_t, std::size_t, std::size_t>
-PhysicalDeviceManager::CalculatePhysicalDeviceInfo(
-    const vk::PhysicalDevice &device, vk::SurfaceKHR surface) {
+auto PhysicalDeviceManager::CalculatePhysicalDeviceInfo(
+    const vk::PhysicalDevice &device, vk::SurfaceKHR surface)
+    -> std::tuple<std::uint8_t, std::size_t, std::size_t> {
   std::uint8_t score{};
   std::size_t graphics_queue_family{};
   std::size_t surface_queue_family{};
@@ -98,7 +100,6 @@ auto PhysicalDeviceManager::ChoosePhysicalDevice(
   for (const auto &device : devices) {
     const auto info{CalculatePhysicalDeviceInfo(device, surface)};
     const std::uint8_t score = std::get<0>(info);
-    std::println("{} {}", score, best.first);
     if (score > best.first)
       best = {score, {device, std::get<1>(info), std::get<2>(info)}};
   }
@@ -106,4 +107,5 @@ auto PhysicalDeviceManager::ChoosePhysicalDevice(
     return std::unexpected{"No suitable GPU"};
   return best.second;
 }
+
 }; // namespace mc

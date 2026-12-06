@@ -5,7 +5,16 @@
 #include <vulkan/vulkan.hpp>
 
 namespace mc {
-void Window::Setup() {
+
+Window::Window() : Window(800, 600, "Window") {}
+
+Window::Window(std::uint32_t width, std::uint32_t height)
+    : Window(width, height, "Window") {}
+
+Window::Window(std::string name) : Window(800, 600, name) {}
+
+Window::Window(std::uint32_t width, std::uint32_t height, std::string name)
+    : width_(width), height_(height), name_(name) {
   display_ = XOpenDisplay(nullptr);
   auto screen_number = XDefaultScreen(display_);
   ::Window root_window = XRootWindow(display_, screen_number);
@@ -23,40 +32,21 @@ void Window::Setup() {
   vulkan_.Setup(name_, display_, window_);
 }
 
-Window::Window()
-    : width_(800), height_(600), name_("Window"), display_(nullptr) {
-  Setup();
-}
-
-Window::Window(std::uint32_t width, std::uint32_t height)
-    : width_(width), height_(height), name_("Window"), display_(nullptr) {
-  Setup();
-}
-
-Window::Window(std::string name)
-    : width_(800), height_(600), name_(name), display_(nullptr) {
-  Setup();
-}
-
-Window::Window(std::uint32_t width, std::uint32_t height, std::string name)
-    : width_(width), height_(height), name_(name), display_(nullptr) {
-  Setup();
-}
-
 Window::~Window() {
   vulkan_.UnregisterX11();
   XUnmapWindow(display_, window_);
   XCloseDisplay(display_);
 }
 
-XEvent Window::GetNextEvent() {
+auto Window::GetNextEvent() -> XEvent {
   XEvent event{};
   XNextEvent(display_, &event);
   return event;
 }
 
-std::uint32_t Window::width() const { return width_; }
-std::uint32_t Window::height() const { return height_; }
-std::string Window::name() const { return name_; }
-const Display *Window::display() const { return display_; }
+auto Window::width() const -> std::uint32_t { return width_; }
+auto Window::height() const -> std::uint32_t { return height_; }
+auto Window::name() const -> std::string { return name_; }
+auto Window::display() const -> const Display * { return display_; }
+
 } // namespace mc

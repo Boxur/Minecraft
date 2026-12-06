@@ -7,17 +7,8 @@
 #include <string>
 
 namespace mc {
+
 class Window {
-  std::uint32_t width_;
-  std::uint32_t height_;
-  std::string name_;
-  Display *display_;
-  ::Window window_;
-  Atom vm_delete_window_;
-
-  Vulkan vulkan_;
-
-  void Setup();
 
 public:
   Window();
@@ -26,13 +17,24 @@ public:
   Window(std::uint32_t width, std::uint32_t height, std::string name);
   ~Window();
 
-  XEvent GetNextEvent();
+  auto GetNextEvent() -> XEvent;
 
-  std::uint32_t width() const;
-  std::uint32_t height() const;
-  std::string name() const;
-  const Display *display() const;
+  auto width() const -> std::uint32_t;
+  auto height() const -> std::uint32_t;
+  auto name() const -> std::string;
+  auto display() const -> const Display *;
+
+private:
+  std::uint32_t width_;
+  std::uint32_t height_;
+  std::string name_;
+  Display *display_{nullptr};
+  ::Window window_;
+  Atom vm_delete_window_;
+
+  Vulkan vulkan_;
 };
+
 } // namespace mc
 
 #endif
