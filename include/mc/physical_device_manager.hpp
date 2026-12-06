@@ -28,10 +28,11 @@ public:
   [[nodiscard]] static std::tuple<std::uint8_t, std::size_t, std::size_t>
   CalculatePhysicalDeviceInfo(const vk::PhysicalDevice &device,
                               vk::SurfaceKHR surface);
-  [[nodiscard]] static std::expected<
-      std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>, std::string>
+  [[nodiscard]] static auto
   ChoosePhysicalDevice(const std::vector<vk::PhysicalDevice> &devices,
-                       vk::SurfaceKHR surface);
+                       vk::SurfaceKHR surface)
+      -> std::expected<std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>,
+                       std::string>;
 };
 } // namespace mc
 

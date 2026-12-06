@@ -16,10 +16,13 @@
         buildInputs = [
           pkgs.vulkan-headers
           pkgs.vulkan-loader
+          pkgs.vulkan-validation-layers
+          pkgs.vulkan-tools
           pkgs.libx11
         ];
+        shellHook = ''
+          export VK_LAYER_PATH="${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d"
+        '';
       };
     };
-  
 }
-  

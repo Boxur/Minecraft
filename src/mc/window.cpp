@@ -2,7 +2,7 @@
 #include "mc/vulkan.hpp"
 #include <X11/X.h>
 #include <X11/Xlib.h>
-#include <print>
+#include <vulkan/vulkan.hpp>
 
 namespace mc {
 void Window::Setup() {
@@ -11,6 +11,10 @@ void Window::Setup() {
   ::Window root_window = XRootWindow(display_, screen_number);
   window_ = XCreateSimpleWindow(display_, root_window, 0, 0, width_, height_, 1,
                                 0, 0);
+
+  vm_delete_window_ = XInternAtom(display_, "WM_DELETE_WINDOW", False);
+  XSetWMProtocols(display_, window_, &vm_delete_window_, 1);
+
   XSelectInput(display_, window_,
                KeyPress | KeyRelease | ButtonPress | ButtonRelease |
                    MotionNotify);
@@ -42,7 +46,6 @@ Window::Window(std::uint32_t width, std::uint32_t height, std::string name)
 Window::~Window() {
   vulkan_.UnregisterX11();
   XUnmapWindow(display_, window_);
-  XDestroyWindow(display_, window_);
   XCloseDisplay(display_);
 }
 

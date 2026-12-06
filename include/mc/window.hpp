@@ -13,6 +13,7 @@ class Window {
   std::string name_;
   Display *display_;
   ::Window window_;
+  Atom vm_delete_window_;
 
   Vulkan vulkan_;
 

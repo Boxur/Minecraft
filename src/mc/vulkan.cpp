@@ -16,8 +16,8 @@
 #include <vulkan/vulkan_structs.hpp>
 
 namespace mc {
-Vulkan::Vulkan() : app_name_(), instance_(), surface_() {}
-Vulkan::~Vulkan() { DestroyInstance(); }
+Vulkan::Vulkan() {}
+Vulkan::~Vulkan() { UnregisterX11(); }
 
 void Vulkan::CreateSurface(Display *display, Window window) {
   vk::XlibSurfaceCreateInfoKHR create_info{{}, display, window};
@@ -27,8 +27,6 @@ void Vulkan::CreateSurface(Display *display, Window window) {
     std::abort();
   }
 }
-
-inline void Vulkan::DestroySurface() { instance_.destroySurfaceKHR(surface_); }
 
 void Vulkan::CreateInstance() {
 
@@ -47,14 +45,12 @@ void Vulkan::CreateInstance() {
                                                     extentions.size(),
                                                     extentions.data()};
 
-  if (vk::createInstance(&instance_create_info, nullptr, &instance_) !=
-      vk::Result::eSuccess) [[unlikely]] {
-    std::println("Error creating instance");
+  auto result = vk::createInstance(&instance_create_info, nullptr, &instance_);
+  if (result != vk::Result::eSuccess) [[unlikely]] {
+    std::println("Error creating instance {}", static_cast<int>(result));
     std::abort();
   }
 }
-
-inline void Vulkan::DestroyInstance() { instance_.destroy(); }
 
 void Vulkan::Setup(std::string app_name, Display *display, Window window) {
   app_name_ = app_name;
@@ -68,16 +64,26 @@ void Vulkan::Setup(std::string app_name, Display *display, Window window) {
 
   std::tuple<vk::PhysicalDevice, std::size_t, std::size_t> device =
       PhysicalDeviceManager::ChoosePhysicalDevice(devices, surface_)
-          .or_else([](const std::string &err) {
-            std::println("{}", err);
-            std::abort();
-            return std::expected<
-                std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>,
-                std::byte>{};
-          })
+          .or_else(
+              [](const std::string &err)
+                  -> std::expected<
+                      std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>,
+                      std::byte> {
+                std::println("asdfsdf{}", err);
+                std::abort();
+                return {};
+              })
           .value();
   std::println("{} {}", std::get<1>(device), std::get<2>(device));
 }
 
-void Vulkan::UnregisterX11() { DestroySurface(); }
+void Vulkan::UnregisterX11() {
+  if (!instance_present_)
+    return;
+
+  instance_.destroySurfaceKHR(surface_);
+  instance_.destroy();
+  instance_present_ = false;
+}
+
 } // namespace mc

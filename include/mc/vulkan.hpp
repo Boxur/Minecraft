@@ -10,22 +10,23 @@
 
 namespace mc {
 class Vulkan {
-  std::string app_name_;
-
-  vk::Instance instance_;
-
-  vk::SurfaceKHR surface_;
-
+private:
   void CreateSurface(Display *display, ::Window window);
-  inline void DestroySurface();
   void CreateInstance();
-  inline void DestroyInstance();
 
 public:
   Vulkan();
   ~Vulkan();
   void Setup(std::string app_name, Display *display, Window window);
   void UnregisterX11();
+
+private:
+  std::string app_name_{};
+
+  vk::Instance instance_{};
+  vk::SurfaceKHR surface_{};
+
+  bool instance_present_{true};
 };
 } // namespace mc
 

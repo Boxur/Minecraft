@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <print>
 #include <tuple>
 #include <vector>
 #include <vulkan/vulkan.hpp>
@@ -85,19 +86,19 @@ PhysicalDeviceManager::CalculatePhysicalDeviceInfo(
   return {score, graphics_queue_family, surface_queue_family};
 }
 
-std::expected<std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>,
-              std::string>
-PhysicalDeviceManager::ChoosePhysicalDevice(
-    const std::vector<vk::PhysicalDevice> &devices, vk::SurfaceKHR surface) {
+auto PhysicalDeviceManager::ChoosePhysicalDevice(
+    const std::vector<vk::PhysicalDevice> &devices, vk::SurfaceKHR surface)
+    -> std::expected<std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>,
+                     std::string> {
 
   std::pair<std::uint8_t,
             std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>>
-      best{0, {}};
+      best{};
 
   for (const auto &device : devices) {
-    std::tuple<std::uint8_t, std::size_t, std::size_t> info{
-        CalculatePhysicalDeviceInfo(device, surface)};
+    const auto info{CalculatePhysicalDeviceInfo(device, surface)};
     const std::uint8_t score = std::get<0>(info);
+    std::println("{} {}", score, best.first);
     if (score > best.first)
       best = {score, {device, std::get<1>(info), std::get<2>(info)}};
   }
