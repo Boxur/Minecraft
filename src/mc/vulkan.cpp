@@ -61,11 +61,13 @@ auto Vulkan::Setup(std::string app_name, Display *display, Window window)
   CreateSurface(display, window);
   instance_present_ = true;
 
+  // TODO: move into this class's method
   auto devices =
       std::move(PhysicalDeviceManager::GetPhysicalDevices(instance_));
 
   std::println("{}", devices.size());
 
+  // TODO: move into this class's metod
   auto device =
       PhysicalDeviceManager::ChoosePhysicalDevice(devices, surface_)
           .or_else(
