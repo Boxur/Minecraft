@@ -41,9 +41,9 @@ auto PhysicalDeviceManager::GetPhysicalDeviceQueueFamilyProperties(
 
 auto PhysicalDeviceManager::ChooseGraphicsQueueFamily(
     std::span<vk::QueueFamilyProperties2> queue_families)
-    -> std::optional<std::size_t> {
+    -> std::optional<std::uint32_t> {
 
-  for (std::size_t i{}; i < queue_families.size(); ++i) {
+  for (std::uint32_t i{}; i < queue_families.size(); ++i) {
 
     const auto &queue_family_properties =
         queue_families[i].queueFamilyProperties;
@@ -56,10 +56,10 @@ auto PhysicalDeviceManager::ChooseGraphicsQueueFamily(
 }
 
 auto PhysicalDeviceManager::ChooseSurfaceQueueFamily(
-    vk::PhysicalDevice device, std::size_t queue_family_count,
-    vk::SurfaceKHR surface) -> std::optional<std::size_t> {
+    vk::PhysicalDevice device, std::uint32_t queue_family_count,
+    vk::SurfaceKHR surface) -> std::optional<std::uint32_t> {
 
-  for (std::size_t i{}; i < queue_family_count; ++i) {
+  for (std::uint32_t i{}; i < queue_family_count; ++i) {
 
     vk::Bool32 supported{device.getSurfaceSupportKHR(i, surface)};
 
@@ -72,11 +72,11 @@ auto PhysicalDeviceManager::ChooseSurfaceQueueFamily(
 
 auto PhysicalDeviceManager::CalculatePhysicalDeviceInfo(
     vk::PhysicalDevice device, vk::SurfaceKHR surface)
-    -> std::tuple<std::uint8_t, std::size_t, std::size_t> {
+    -> std::tuple<std::uint8_t, std::uint32_t, std::uint32_t> {
 
   std::uint8_t score{};
-  std::size_t graphics_queue_family{};
-  std::size_t surface_queue_family{};
+  std::uint32_t graphics_queue_family{};
+  std::uint32_t surface_queue_family{};
 
   if (IsPhysicalDeviceDiscreteGPU(device))
     score |= 0b0001;
@@ -99,11 +99,12 @@ auto PhysicalDeviceManager::CalculatePhysicalDeviceInfo(
 
 auto PhysicalDeviceManager::ChoosePhysicalDevice(
     std::span<vk::PhysicalDevice> devices, vk::SurfaceKHR surface)
-    -> std::expected<std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>,
-                     std::string> {
+    -> std::expected<
+        std::tuple<vk::PhysicalDevice, std::uint32_t, std::uint32_t>,
+        std::string> {
 
   std::pair<std::uint8_t,
-            std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>>
+            std::tuple<vk::PhysicalDevice, std::uint32_t, std::uint32_t>>
       best{};
 
   for (const auto &device : devices) {

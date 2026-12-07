@@ -15,6 +15,16 @@ private:
   auto CreateSurface(Display *display, ::Window window) -> void;
   auto CreateInstance() -> void;
 
+  auto CreateDeviceSingleQueue(
+      std::tuple<vk::PhysicalDevice, std::uint32_t, std::uint32_t> device_info)
+      -> void;
+  auto CreateDeviceDoubleQueue(
+      std::tuple<vk::PhysicalDevice, std::uint32_t, std::uint32_t> device_info)
+      -> void;
+  auto CreateDevice(
+      std::tuple<vk::PhysicalDevice, std::uint32_t, std::uint32_t> device_info)
+      -> void;
+
 public:
   Vulkan();
   ~Vulkan();
@@ -26,8 +36,9 @@ private:
 
   vk::Instance instance_{};
   vk::SurfaceKHR surface_{};
+  vk::Device device_{};
 
-  bool instance_present_{false};
+  bool vulkan_internals_present_{false};
 };
 
 } // namespace mc

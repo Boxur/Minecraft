@@ -26,21 +26,22 @@ public:
 
   [[nodiscard]] static auto ChooseGraphicsQueueFamily(
       std::span<vk::QueueFamilyProperties2> queue_families)
-      -> std::optional<std::size_t>;
+      -> std::optional<std::uint32_t>;
 
   [[nodiscard]] static auto ChooseSurfaceQueueFamily(
-      vk::PhysicalDevice device, std::size_t queue_family_count,
-      vk::SurfaceKHR surface) -> std::optional<std::size_t>;
+      vk::PhysicalDevice device, std::uint32_t queue_family_count,
+      vk::SurfaceKHR surface) -> std::optional<std::uint32_t>;
 
   [[nodiscard]] static auto
   CalculatePhysicalDeviceInfo(vk::PhysicalDevice device, vk::SurfaceKHR surface)
-      -> std::tuple<std::uint8_t, std::size_t, std::size_t>;
+      -> std::tuple<std::uint8_t, std::uint32_t, std::uint32_t>;
 
   [[nodiscard]] static auto
   ChoosePhysicalDevice(std::span<vk::PhysicalDevice> devices,
                        vk::SurfaceKHR surface)
-      -> std::expected<std::tuple<vk::PhysicalDevice, std::size_t, std::size_t>,
-                       std::string>;
+      -> std::expected<
+          std::tuple<vk::PhysicalDevice, std::uint32_t, std::uint32_t>,
+          std::string>;
 };
 
 } // namespace mc
