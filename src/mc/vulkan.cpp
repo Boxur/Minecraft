@@ -21,15 +21,6 @@ Vulkan::Vulkan() {}
 
 Vulkan::~Vulkan() { UnregisterX11(); }
 
-auto Vulkan::CreateSurface(Display *display, Window window) -> void {
-  vk::XlibSurfaceCreateInfoKHR create_info{{}, display, window};
-  if (instance_.createXlibSurfaceKHR(&create_info, nullptr, &surface_) !=
-      vk::Result::eSuccess) [[unlikely]] {
-    std::println("Error creating surface");
-    std::abort();
-  }
-}
-
 auto Vulkan::CreateInstance() -> void {
 
   std::array<const char *, 2> extentions{vk::KHRSurfaceExtensionName,
@@ -50,6 +41,15 @@ auto Vulkan::CreateInstance() -> void {
   auto result = vk::createInstance(&instance_create_info, nullptr, &instance_);
   if (result != vk::Result::eSuccess) [[unlikely]] {
     std::println("Error creating instance {}", static_cast<int>(result));
+    std::abort();
+  }
+}
+
+auto Vulkan::CreateSurface(Display *display, Window window) -> void {
+  vk::XlibSurfaceCreateInfoKHR create_info{{}, display, window};
+  if (instance_.createXlibSurfaceKHR(&create_info, nullptr, &surface_) !=
+      vk::Result::eSuccess) [[unlikely]] {
+    std::println("Error creating surface");
     std::abort();
   }
 }
@@ -111,6 +111,8 @@ auto Vulkan::CreateDevice(
   else
     CreateDeviceDoubleQueue(device_info);
 }
+
+auto Vulkan::CreateCommandPool() -> void {}
 
 auto Vulkan::Setup(std::string app_name, Display *display, Window window)
     -> void {

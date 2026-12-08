@@ -12,8 +12,8 @@ namespace mc {
 
 class Vulkan {
 private:
-  auto CreateSurface(Display *display, ::Window window) -> void;
   auto CreateInstance() -> void;
+  auto CreateSurface(Display *display, ::Window window) -> void;
 
   auto CreateDeviceSingleQueue(
       std::tuple<vk::PhysicalDevice, std::uint32_t, std::uint32_t> device_info)
@@ -24,6 +24,8 @@ private:
   auto CreateDevice(
       std::tuple<vk::PhysicalDevice, std::uint32_t, std::uint32_t> device_info)
       -> void;
+
+  auto CreateCommandPool() -> void;
 
 public:
   Vulkan();
@@ -37,6 +39,7 @@ private:
   vk::Instance instance_{};
   vk::SurfaceKHR surface_{};
   vk::Device device_{};
+  vk::CommandPool command_pool_{};
 
   bool vulkan_internals_present_{false};
 };
