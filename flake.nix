@@ -19,6 +19,7 @@
           pkgs.vulkan-loader
           pkgs.vulkan-validation-layers
           pkgs.vulkan-tools
+          pkgs.graphviz
           pkgs.libx11
         ];
         shellHook = ''

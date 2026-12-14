@@ -21,7 +21,6 @@ add_library(mc_lib
   src/mc/minecraft.cpp
   src/mc/window.cpp
   src/mc/vulkan.cpp
-  src/mc/physical_device_manager.cpp
 )
 
 target_include_directories(mc_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
