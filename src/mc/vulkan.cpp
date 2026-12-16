@@ -17,9 +17,31 @@
 
 namespace mc {
 
-Vulkan::Vulkan() {}
-
 Vulkan::~Vulkan() { UnregisterX11(); }
+
+auto Vulkan::Setup(std::string app_name, Display *display, Window window)
+    -> void {
+  app_name_ = app_name;
+  CreateInstance();
+  CreateSurface(display, window);
+  CreateDevice();
+
+  vulkan_internals_present_ = true;
+}
+
+auto Vulkan::UnregisterX11() -> void {
+  if (!vulkan_internals_present_)
+    return;
+
+  device_.destroy();
+  instance_.destroySurfaceKHR(surface_);
+  instance_.destroy();
+  vulkan_internals_present_ = false;
+}
+
+/************
+ * INSTANCE *
+ ************/
 
 auto Vulkan::CreateInstance() -> void {
 
@@ -45,6 +67,10 @@ auto Vulkan::CreateInstance() -> void {
   }
 }
 
+/***********
+ * SURFACE *
+ ***********/
+
 auto Vulkan::CreateSurface(Display *display, Window window) -> void {
   vk::XlibSurfaceCreateInfoKHR create_info{{}, display, window};
   if (instance_.createXlibSurfaceKHR(&create_info, nullptr, &surface_) !=
@@ -54,50 +80,82 @@ auto Vulkan::CreateSurface(Display *display, Window window) -> void {
   }
 }
 
-auto Vulkan::PhysicalDevice::operator()(SingleQueue queue_index) -> vk::Device {
-  std::array<float, 2> queues_priorities = {1.0f, 1.0f};
+/**********
+ * DEVICE *
+ **********/
 
-  std::array<vk::DeviceQueueCreateInfo, 1> queue_create_infos{
-      vk::DeviceQueueCreateInfo{
-          {}, queue_index, queues_priorities.size(), queues_priorities.data()}};
+auto Vulkan::CreateDevice() -> void {
+  auto device = ChoosePhysicalDevice()
+                    .or_else([](const std::string &err)
+                                 -> std::expected<PhysicalDevice, std::byte> {
+                      std::println("Error: {}", err);
+                      std::abort();
+                      return {};
+                    })
+                    .value();
 
-  std::array<const char *, 0> device_extensions{};
-  vk::DeviceCreateInfo device_create_info{
-      {},      queue_create_infos.size(), queue_create_infos.data(), 0,
-      nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
+  if (std::holds_alternative<SingleQueueIndex>(device.queue_index))
+    std::println("single queue family: {}",
+                 std::get<SingleQueueIndex>(device.queue_index));
+  else
+    std::println(
+        "double queue family: {}",
+        std::get<DoubleQueueIndexes>(device.queue_index).graphics_queue_index,
+        std::get<DoubleQueueIndexes>(device.queue_index).surface_queue_index);
 
-  return device.createDevice(device_create_info);
+  device_ = std::visit(device, device.queue_index);
 }
 
-auto Vulkan::PhysicalDevice::operator()(DoubleQueue queue_indexes)
-    -> vk::Device {
-  std::array<float, 1> graphics_queues_priorities = {1.0f};
-  std::array<float, 1> surface_queues_priorities = {1.0f};
+auto Vulkan::ChoosePhysicalDevice() const
+    -> std::expected<PhysicalDevice, std::string> {
 
-  std::array<vk::DeviceQueueCreateInfo, 2> queue_create_infos{
-      vk::DeviceQueueCreateInfo{{},
-                                queue_indexes.graphics_queue_index,
-                                graphics_queues_priorities.size(),
-                                graphics_queues_priorities.data()},
+  using ReturnType = std::expected<PhysicalDevice, std::string>;
 
-      vk::DeviceQueueCreateInfo{{},
-                                queue_indexes.surface_queue_index,
-                                surface_queues_priorities.size(),
-                                surface_queues_priorities.data()}};
+  auto transformed = instance_.enumeratePhysicalDevices() |
+                     std::views::transform([this](auto physical_device) {
+                       return CalculatePhysicalDeviceInfo(physical_device);
+                     });
 
-  std::array<const char *, 0> device_extensions{};
-  vk::DeviceCreateInfo device_create_info{
-      {},      queue_create_infos.size(), queue_create_infos.data(), 0,
-      nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
+  PhysicalDeviceInfo best = *std::ranges::max_element(
+      transformed, [](auto a, auto b) { return a.score < b.score; });
 
-  return device.createDevice(device_create_info);
+  if (!best.graphics_queue_index.has_value() ||
+      !best.surface_queue_index.has_value()) [[unlikely]]
+    return std::unexpected{"No suitable GPU"};
+
+  if (best.graphics_queue_index.value() == best.surface_queue_index.value())
+    return ReturnType({best.physical_device,
+                       SingleQueueIndex{best.graphics_queue_index.value()}});
+  return ReturnType({best.physical_device,
+                     DoubleQueueIndexes{best.graphics_queue_index.value(),
+                                        best.surface_queue_index.value()}});
 }
 
-auto Vulkan::CreateDevice(PhysicalDevice device_info) -> void {
-  device_ = std::visit(device_info, device_info.queue_index);
-}
+auto Vulkan::CalculatePhysicalDeviceInfo(vk::PhysicalDevice device) const
+    -> PhysicalDeviceInfo {
 
-auto Vulkan::CreateCommandPool() -> void {}
+  std::uint8_t score{};
+  std::optional<std::uint32_t> graphics_queue_family{};
+  std::optional<std::uint32_t> surface_queue_family{};
+
+  if (IsPhysicalDeviceDiscreteGPU(device))
+    score |= 0b0001;
+
+  auto queue_families{device.getQueueFamilyProperties2()};
+
+  if (auto queue_family = ChooseGraphicsQueueFamily(queue_families)) {
+    score |= 0b0010;
+    graphics_queue_family = queue_family;
+  }
+
+  if (auto queue_family =
+          ChooseSurfaceQueueFamily(device, queue_families.size())) {
+    score |= 0b0100;
+    surface_queue_family = queue_family;
+  }
+
+  return {score, graphics_queue_family, surface_queue_family, device};
+}
 
 auto Vulkan::IsPhysicalDeviceDiscreteGPU(vk::PhysicalDevice device) const
     -> bool {
@@ -146,94 +204,44 @@ auto Vulkan::ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
   return {};
 }
 
-auto Vulkan::CalculatePhysicalDeviceInfo(vk::PhysicalDevice device) const
-    -> PhysicalDeviceInfo {
+auto Vulkan::PhysicalDevice::operator()(SingleQueueIndex queue_index)
+    -> vk::Device {
+  std::array<float, 2> queues_priorities = {1.0f, 1.0f};
 
-  std::uint8_t score{};
-  std::uint32_t graphics_queue_family{};
-  std::uint32_t surface_queue_family{};
+  std::array<vk::DeviceQueueCreateInfo, 1> queue_create_infos{
+      vk::DeviceQueueCreateInfo{
+          {}, queue_index, queues_priorities.size(), queues_priorities.data()}};
 
-  if (IsPhysicalDeviceDiscreteGPU(device))
-    score |= 0b0001;
+  std::array<const char *, 0> device_extensions{};
+  vk::DeviceCreateInfo device_create_info{
+      {},      queue_create_infos.size(), queue_create_infos.data(), 0,
+      nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
 
-  auto queue_families{device.getQueueFamilyProperties2()};
-
-  if (auto queue_family = ChooseGraphicsQueueFamily(queue_families)) {
-    score |= 0b0010;
-    graphics_queue_family = queue_family.value();
-  }
-
-  if (auto queue_family =
-          ChooseSurfaceQueueFamily(device, queue_families.size())) {
-    score |= 0b0100;
-    surface_queue_family = queue_family.value();
-  }
-
-  return {score, graphics_queue_family, surface_queue_family};
+  return device.createDevice(device_create_info);
 }
 
-auto Vulkan::ChoosePhysicalDevice(std::span<vk::PhysicalDevice> devices) const
-    -> std::expected<PhysicalDevice, std::string> {
+auto Vulkan::PhysicalDevice::operator()(DoubleQueueIndexes queue_indexes)
+    -> vk::Device {
+  std::array<float, 1> graphics_queues_priorities = {1.0f};
+  std::array<float, 1> surface_queues_priorities = {1.0f};
 
-  using ReturnType = std::expected<PhysicalDevice, std::string>;
+  std::array<vk::DeviceQueueCreateInfo, 2> queue_create_infos{
+      vk::DeviceQueueCreateInfo{{},
+                                queue_indexes.graphics_queue_index,
+                                graphics_queues_priorities.size(),
+                                graphics_queues_priorities.data()},
 
-  auto transformed = devices | std::views::transform([this](auto pd) {
-                       return CalculatePhysicalDeviceInfo(pd);
-                     });
+      vk::DeviceQueueCreateInfo{{},
+                                queue_indexes.surface_queue_index,
+                                surface_queues_priorities.size(),
+                                surface_queues_priorities.data()}};
 
-  PhysicalDeviceInfo best = *std::ranges::max_element(
-      transformed, [](auto a, auto b) { return a.score < b.score; });
+  std::array<const char *, 0> device_extensions{};
+  vk::DeviceCreateInfo device_create_info{
+      {},      queue_create_infos.size(), queue_create_infos.data(), 0,
+      nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
 
-  if (!best.graphics_queue_index.has_value() ||
-      !best.surface_queue_index.has_value()) [[unlikely]]
-    return std::unexpected{"No suitable GPU"};
-
-  if (best.graphics_queue_index.value() == best.surface_queue_index.value())
-    return ReturnType(
-        {best.physical_device, SingleQueue{best.graphics_queue_index.value()}});
-  return ReturnType(
-      {best.physical_device, DoubleQueue{best.graphics_queue_index.value(),
-                                         best.surface_queue_index.value()}});
-}
-
-auto Vulkan::Setup(std::string app_name, Display *display, Window window)
-    -> void {
-  app_name_ = app_name;
-  CreateInstance();
-  CreateSurface(display, window);
-  vulkan_internals_present_ = true;
-
-  // TODO: move into this class's method
-  auto devices = instance_.enumeratePhysicalDevices();
-
-  std::println("{}", devices.size());
-
-  // TODO: move into this class's metod
-  auto device = ChoosePhysicalDevice(devices)
-                    .or_else([](const std::string &err)
-                                 -> std::expected<PhysicalDevice, std::byte> {
-                      std::println("{}", err);
-                      std::abort();
-                      return {};
-                    })
-                    .value();
-  if (std::holds_alternative<SingleQueue>(device.queue_index))
-    std::println("single queue family: {}",
-                 std::get<SingleQueue>(device.queue_index));
-  else
-    std::println("double queue family: {}",
-                 std::get<DoubleQueue>(device.queue_index).graphics_queue_index,
-                 std::get<DoubleQueue>(device.queue_index).surface_queue_index);
-}
-
-auto Vulkan::UnregisterX11() -> void {
-  if (!vulkan_internals_present_)
-    return;
-
-  device_.destroy();
-  instance_.destroySurfaceKHR(surface_);
-  instance_.destroy();
-  vulkan_internals_present_ = false;
+  return device.createDevice(device_create_info);
 }
 
 } // namespace mc

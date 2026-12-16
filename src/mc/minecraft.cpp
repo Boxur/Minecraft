@@ -11,7 +11,7 @@ Minecraft::~Minecraft() {}
 auto Minecraft::Run() -> void {
   while (true) {
     auto event = window_.GetNextEvent();
-    std::println("{}", event.type);
+    std::println("Event type number: {}", event.type);
     if (event.type == 33)
       break;
   }

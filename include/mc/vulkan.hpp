@@ -15,36 +15,60 @@
 namespace mc {
 
 class Vulkan {
-private:
   using XWindow = ::Window;
   using XDisplay = ::Display;
 
-  using SingleQueue = std::uint32_t;
+public:
+  Vulkan() = default;
 
-  struct DoubleQueue {
-    std::uint32_t graphics_queue_index;
-    std::uint32_t surface_queue_index;
-  };
+  /**************************************************************************
+   * For now delete to prevent moving/copying I will decide what to do with *
+   * those later                                                            *
+   **************************************************************************/
 
-  struct PhysicalDevice {
-    vk::PhysicalDevice device;
-    std::variant<SingleQueue, DoubleQueue> queue_index;
-    auto operator()(SingleQueue queue_index) -> vk::Device;
-    auto operator()(DoubleQueue queue_indexes) -> vk::Device;
-  };
+  Vulkan(const Vulkan &) = delete;
 
-  struct PhysicalDeviceInfo {
-    std::uint8_t score;
-    std::optional<std::uint32_t> graphics_queue_index;
-    std::optional<std::uint32_t> surface_queue_index;
-    vk::PhysicalDevice physical_device;
-  };
+  Vulkan(Vulkan &&) = delete;
+
+  auto operator=(const Vulkan &) = delete;
+
+  auto operator=(Vulkan &&) = delete;
+
+  /**************************************************************************/
+
+  ~Vulkan();
+
+  auto Setup(std::string app_name, XDisplay *display, XWindow window) -> void;
+
+  auto UnregisterX11() -> void;
 
 private:
+  /************
+   * INSTANCE *
+   ************/
+
   auto CreateInstance() -> void;
+
+  /***********
+   * SURFACE *
+   ***********/
+
   auto CreateSurface(XDisplay *display, XWindow window) -> void;
 
-  auto CreateDevice(PhysicalDevice device_info) -> void;
+  /**********
+   * DEVICE *
+   **********/
+  struct PhysicalDevice;
+  struct PhysicalDeviceInfo;
+
+  auto CreateDevice() -> void;
+
+  [[nodiscard]] auto ChoosePhysicalDevice() const
+      -> std::expected<PhysicalDevice, std::string>;
+
+  [[nodiscard]] auto
+  CalculatePhysicalDeviceInfo(vk::PhysicalDevice device) const
+      -> PhysicalDeviceInfo;
 
   [[nodiscard]] auto
   IsPhysicalDeviceDiscreteGPU(vk::PhysicalDevice device) const -> bool;
@@ -58,21 +82,44 @@ private:
                            std::uint32_t queue_family_count) const
       -> std::optional<std::uint32_t>;
 
-  [[nodiscard]] auto
-  CalculatePhysicalDeviceInfo(vk::PhysicalDevice device) const
-      -> PhysicalDeviceInfo;
+  using SingleQueueIndex = std::uint32_t;
 
-  [[nodiscard]] auto
-  ChoosePhysicalDevice(std::span<vk::PhysicalDevice> devices) const
-      -> std::expected<PhysicalDevice, std::string>;
+  struct DoubleQueueIndexes {
+    std::uint32_t graphics_queue_index;
+    std::uint32_t surface_queue_index;
+  };
 
-  auto CreateCommandPool() -> void;
+  struct PhysicalDevice {
+    vk::PhysicalDevice device;
+    std::variant<SingleQueueIndex, DoubleQueueIndexes> queue_index;
+    auto operator()(SingleQueueIndex queue_index) -> vk::Device;
+    auto operator()(DoubleQueueIndexes queue_indexes) -> vk::Device;
+  };
 
-public:
-  Vulkan();
-  ~Vulkan();
-  auto Setup(std::string app_name, XDisplay *display, XWindow window) -> void;
-  auto UnregisterX11() -> void;
+  struct PhysicalDeviceInfo {
+    std::uint8_t score;
+    std::optional<std::uint32_t> graphics_queue_index;
+    std::optional<std::uint32_t> surface_queue_index;
+    vk::PhysicalDevice physical_device;
+  };
+
+  /*********
+   * QUEUE *
+   *********/
+  //[[nodiscard]] auto CreateQueue() const -> std::expected<Queue, std::string>;
+
+  using SingleQueue = vk::Queue;
+
+  struct DoubleQueue {
+    vk::Queue graphics_queue;
+    vk::Queue surface_queue;
+  };
+
+  struct Queue {
+    std::variant<SingleQueue, DoubleQueue> queue;
+    auto operator()(SingleQueue queue) -> void;
+    auto operator()(DoubleQueue queues) -> void;
+  };
 
 private:
   std::string app_name_{};
@@ -80,7 +127,7 @@ private:
   vk::Instance instance_{};
   vk::SurfaceKHR surface_{};
   vk::Device device_{};
-  vk::CommandPool command_pool_{};
+  // vk::CommandPool command_pool_{};
 
   bool vulkan_internals_present_{false};
 };
