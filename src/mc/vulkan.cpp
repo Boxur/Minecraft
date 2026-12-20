@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <print>
 #include <ranges>
+#include <tuple>
 #include <variant>
 
 #include <vulkan/vulkan.hpp>
@@ -19,24 +20,31 @@ namespace mc {
 
 Vulkan::~Vulkan() { UnregisterX11(); }
 
-auto Vulkan::Setup(std::string app_name, Display *display, Window window)
+auto Vulkan::Init(std::string app_name, Display *display, Window window)
     -> void {
   app_name_ = app_name;
   CreateInstance();
   CreateSurface(display, window);
   CreateDevice();
+  CreateCommandPools();
 
-  vulkan_internals_present_ = true;
+  initialized_ = true;
 }
 
 auto Vulkan::UnregisterX11() -> void {
-  if (!vulkan_internals_present_)
+  if (!initialized_)
     return;
 
+  device_.destroyCommandPool(surface_command_pool_);
+  device_.destroyCommandPool(graphics_command_pool_);
+
   device_.destroy();
+
   instance_.destroySurfaceKHR(surface_);
+
   instance_.destroy();
-  vulkan_internals_present_ = false;
+
+  initialized_ = false;
 }
 
 /************
@@ -103,7 +111,7 @@ auto Vulkan::CreateDevice() -> void {
         std::get<DoubleQueueIndexes>(device.queue_index).graphics_queue_index,
         std::get<DoubleQueueIndexes>(device.queue_index).surface_queue_index);
 
-  device_ = std::visit(device, device.queue_index);
+  std::tie(device_, queue_index_) = std::visit(device, device.queue_index);
 }
 
 auto Vulkan::ChoosePhysicalDevice() const
@@ -205,7 +213,7 @@ auto Vulkan::ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
 }
 
 auto Vulkan::PhysicalDevice::operator()(SingleQueueIndex queue_index)
-    -> vk::Device {
+    -> std::pair<vk::Device, QueueIndex> {
   std::array<float, 2> queues_priorities = {1.0f, 1.0f};
 
   std::array<vk::DeviceQueueCreateInfo, 1> queue_create_infos{
@@ -217,11 +225,11 @@ auto Vulkan::PhysicalDevice::operator()(SingleQueueIndex queue_index)
       {},      queue_create_infos.size(), queue_create_infos.data(), 0,
       nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
 
-  return device.createDevice(device_create_info);
+  return {device.createDevice(device_create_info), queue_index};
 }
 
 auto Vulkan::PhysicalDevice::operator()(DoubleQueueIndexes queue_indexes)
-    -> vk::Device {
+    -> std::pair<vk::Device, QueueIndex> {
   std::array<float, 1> graphics_queues_priorities = {1.0f};
   std::array<float, 1> surface_queues_priorities = {1.0f};
 
@@ -241,7 +249,41 @@ auto Vulkan::PhysicalDevice::operator()(DoubleQueueIndexes queue_indexes)
       {},      queue_create_infos.size(), queue_create_infos.data(), 0,
       nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
 
-  return device.createDevice(device_create_info);
+  return {device.createDevice(device_create_info), queue_indexes};
+}
+
+/****************
+ * COMMAND POOL *
+ ****************/
+
+auto Vulkan::CreateCommandPools() -> void {
+
+  graphics_command_pool_ = CreateGraphicsCommandPool();
+  surface_command_pool_ = CreateSurfaceCommandPool();
+}
+
+auto Vulkan::CreateGraphicsCommandPool() -> vk::CommandPool {
+
+  auto queue_index =
+      std::holds_alternative<SingleQueueIndex>(queue_index_)
+          ? std::get<SingleQueueIndex>(queue_index_)
+          : std::get<DoubleQueueIndexes>(queue_index_).graphics_queue_index;
+
+  auto command_pool_create_info = vk::CommandPoolCreateInfo{{}, queue_index};
+
+  return device_.createCommandPool(command_pool_create_info);
+}
+
+auto Vulkan::CreateSurfaceCommandPool() -> vk::CommandPool {
+
+  auto queue_index =
+      std::holds_alternative<SingleQueueIndex>(queue_index_)
+          ? std::get<SingleQueueIndex>(queue_index_)
+          : std::get<DoubleQueueIndexes>(queue_index_).surface_queue_index;
+
+  auto command_pool_create_info = vk::CommandPoolCreateInfo{{}, queue_index};
+
+  return device_.createCommandPool(command_pool_create_info);
 }
 
 } // namespace mc

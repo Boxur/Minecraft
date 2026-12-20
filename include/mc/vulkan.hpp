@@ -38,7 +38,7 @@ public:
 
   ~Vulkan();
 
-  auto Setup(std::string app_name, XDisplay *display, XWindow window) -> void;
+  auto Init(std::string app_name, XDisplay *display, XWindow window) -> void;
 
   auto UnregisterX11() -> void;
 
@@ -89,11 +89,15 @@ private:
     std::uint32_t surface_queue_index;
   };
 
+  using QueueIndex = std::variant<SingleQueueIndex, DoubleQueueIndexes>;
+
   struct PhysicalDevice {
     vk::PhysicalDevice device;
-    std::variant<SingleQueueIndex, DoubleQueueIndexes> queue_index;
-    auto operator()(SingleQueueIndex queue_index) -> vk::Device;
-    auto operator()(DoubleQueueIndexes queue_indexes) -> vk::Device;
+    QueueIndex queue_index;
+    auto operator()(SingleQueueIndex queue_index)
+        -> std::pair<vk::Device, QueueIndex>;
+    auto operator()(DoubleQueueIndexes queue_indexes)
+        -> std::pair<vk::Device, QueueIndex>;
   };
 
   struct PhysicalDeviceInfo {
@@ -103,33 +107,29 @@ private:
     vk::PhysicalDevice physical_device;
   };
 
-  /*********
-   * QUEUE *
-   *********/
-  //[[nodiscard]] auto CreateQueue() const -> std::expected<Queue, std::string>;
+  /****************
+   * COMMAND POOL *
+   ****************/
 
-  using SingleQueue = vk::Queue;
+  auto CreateCommandPools() -> void;
 
-  struct DoubleQueue {
-    vk::Queue graphics_queue;
-    vk::Queue surface_queue;
-  };
+  auto CreateGraphicsCommandPool() -> vk::CommandPool;
 
-  struct Queue {
-    std::variant<SingleQueue, DoubleQueue> queue;
-    auto operator()(SingleQueue queue) -> void;
-    auto operator()(DoubleQueue queues) -> void;
-  };
+  auto CreateSurfaceCommandPool() -> vk::CommandPool;
 
 private:
   std::string app_name_{};
 
   vk::Instance instance_{};
   vk::SurfaceKHR surface_{};
-  vk::Device device_{};
-  // vk::CommandPool command_pool_{};
 
-  bool vulkan_internals_present_{false};
+  vk::Device device_;
+  QueueIndex queue_index_;
+
+  vk::CommandPool graphics_command_pool_{};
+  vk::CommandPool surface_command_pool_{};
+
+  bool initialized_{false};
 };
 
 } // namespace mc

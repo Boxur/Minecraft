@@ -29,7 +29,7 @@ Window::Window(std::uint32_t width, std::uint32_t height, std::string name)
                    MotionNotify);
   XStoreName(display_, window_, name_.c_str());
   XMapWindow(display_, window_);
-  vulkan_.Setup(name_, display_, window_);
+  vulkan_.Init(name_, display_, window_);
 }
 
 Window::~Window() {
