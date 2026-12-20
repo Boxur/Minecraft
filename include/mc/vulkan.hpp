@@ -3,6 +3,8 @@
 
 #define VK_USE_PLATFORM_XLIB_KHR
 
+#include "mc/result.hpp"
+
 #include "vulkan/vulkan.hpp"
 
 #include <X11/X.h>
@@ -47,13 +49,13 @@ private:
    * INSTANCE *
    ************/
 
-  auto CreateInstance() -> void;
+  auto CreateInstance() -> Result<void>;
 
   /***********
    * SURFACE *
    ***********/
 
-  auto CreateSurface(XDisplay *display, XWindow window) -> void;
+  auto CreateSurface(XDisplay *display, XWindow window) -> Result<void>;
 
   /**********
    * DEVICE *
@@ -61,14 +63,12 @@ private:
   struct PhysicalDevice;
   struct PhysicalDeviceInfo;
 
-  auto CreateDevice() -> void;
+  auto CreateDevice() -> Result<void>;
 
-  [[nodiscard]] auto ChoosePhysicalDevice() const
-      -> std::expected<PhysicalDevice, std::string>;
+  auto ChoosePhysicalDevice() const -> Result<PhysicalDevice>;
 
-  [[nodiscard]] auto
-  CalculatePhysicalDeviceInfo(vk::PhysicalDevice device) const
-      -> PhysicalDeviceInfo;
+  auto CalculatePhysicalDeviceInfo(vk::PhysicalDevice device) const
+      -> Result<PhysicalDeviceInfo>;
 
   [[nodiscard]] auto
   IsPhysicalDeviceDiscreteGPU(vk::PhysicalDevice device) const -> bool;
@@ -77,10 +77,9 @@ private:
       std::span<vk::QueueFamilyProperties2> queue_families) const
       -> std::optional<std::uint32_t>;
 
-  [[nodiscard]] auto
-  ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
-                           std::uint32_t queue_family_count) const
-      -> std::optional<std::uint32_t>;
+  auto ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
+                                std::uint32_t queue_family_count) const
+      -> Result<std::optional<std::uint32_t>>;
 
   using SingleQueueIndex = std::uint32_t;
 
@@ -111,25 +110,36 @@ private:
    * COMMAND POOL *
    ****************/
 
-  auto CreateCommandPools() -> void;
+  auto CreateCommandPools() -> Result<void>;
 
-  auto CreateGraphicsCommandPool() -> vk::CommandPool;
+  auto CreateGraphicsCommandPool() -> Result<vk::CommandPool>;
 
-  auto CreateSurfaceCommandPool() -> vk::CommandPool;
+  auto CreateSurfaceCommandPool() -> Result<vk::CommandPool>;
+
+  /******************
+   * COMMAND BUFFER *
+   ******************/
+
+  auto CreateCommandBuffers() -> Result<void>;
+
+  auto CreateGraphicsCommandBuffer() -> Result<vk::CommandBuffer>;
+
+  auto CreateSurfaceCommandBuffer() -> Result<vk::CommandBuffer>;
 
 private:
   std::string app_name_{};
 
-  vk::Instance instance_{};
-  vk::SurfaceKHR surface_{};
+  std::optional<vk::Instance> instance_{};
+  std::optional<vk::SurfaceKHR> surface_{};
 
-  vk::Device device_;
-  QueueIndex queue_index_;
+  std::optional<vk::Device> device_;
+  std::optional<QueueIndex> queue_index_;
 
-  vk::CommandPool graphics_command_pool_{};
-  vk::CommandPool surface_command_pool_{};
+  std::optional<vk::CommandPool> graphics_command_pool_{};
+  std::optional<vk::CommandPool> surface_command_pool_{};
 
-  bool initialized_{false};
+  std::optional<vk::CommandBuffer> graphics_command_buffer_{};
+  std::optional<vk::CommandBuffer> surface_command_buffer_{};
 };
 
 } // namespace mc
