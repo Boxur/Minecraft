@@ -40,7 +40,8 @@ public:
 
   ~Vulkan();
 
-  auto Init(std::string app_name, XDisplay *display, XWindow window) -> void;
+  auto Init(std::string_view app_name, XDisplay *display, XWindow window)
+      -> Result<void>;
 
   auto UnregisterX11() -> void;
 
@@ -49,7 +50,7 @@ private:
    * INSTANCE *
    ************/
 
-  auto CreateInstance() -> Result<void>;
+  auto CreateInstance(std::string_view app_name) -> Result<void>;
 
   /***********
    * SURFACE *
@@ -127,8 +128,6 @@ private:
   auto CreateSurfaceCommandBuffer() -> Result<vk::CommandBuffer>;
 
 private:
-  std::string app_name_{};
-
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
 

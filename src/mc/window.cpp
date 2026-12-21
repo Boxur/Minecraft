@@ -2,6 +2,7 @@
 #include "mc/vulkan.hpp"
 #include <X11/X.h>
 #include <X11/Xlib.h>
+#include <print>
 #include <vulkan/vulkan.hpp>
 
 namespace mc {
@@ -29,7 +30,14 @@ Window::Window(std::uint32_t width, std::uint32_t height, std::string name)
                    MotionNotify);
   XStoreName(display_, window_, name_.c_str());
   XMapWindow(display_, window_);
-  vulkan_.Init(name_, display_, window_);
+  if (const auto result = vulkan_.Init(name_, display_, window_);
+      !result.has_value()) {
+
+    vulkan_.UnregisterX11();
+
+    std::println("Error while initializing Vulkan: {}",
+                 result.error().error_message);
+  }
 }
 
 Window::~Window() {

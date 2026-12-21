@@ -20,47 +20,42 @@ namespace mc {
 
 Vulkan::~Vulkan() { UnregisterX11(); }
 
-auto Vulkan::Init(std::string app_name, Display *display, Window window)
-    -> void {
-  app_name_ = app_name;
+auto Vulkan::Init(std::string_view app_name, Display *display, Window window)
+    -> Result<void> {
 
-  if (auto result = CreateInstance(); !result.has_value()) {
+  if (auto result = CreateInstance(app_name); !result.has_value())
+      [[unlikely]] {
 
-    std::println("Error while creating instance: {}",
-                 result.error().error_message);
-    return;
+    return Error{std::format("Error while creating instance: {}",
+                             result.error().error_message)};
   }
 
-  if (auto result = CreateSurface(display, window); !result.has_value()) {
+  if (auto result = CreateSurface(display, window); !result.has_value())
+      [[unlikely]] {
 
-    std::println("Error while creating surface: {}",
-                 result.error().error_message);
-    return;
+    return Error{std::format("Error while creating surface: {}",
+                             result.error().error_message)};
   }
 
-  if (auto result = CreateDevice(); !result.has_value()) {
+  if (auto result = CreateDevice(); !result.has_value()) [[unlikely]] {
 
-    std::println("Error while creating device: {}",
-                 result.error().error_message);
-
-    return;
+    return Error{std::format("Error while creating device: {}",
+                             result.error().error_message)};
   }
 
-  if (auto result = CreateCommandPools(); !result.has_value()) {
+  if (auto result = CreateCommandPools(); !result.has_value()) [[unlikely]] {
 
-    std::println("Error while creating command pools: {}",
-                 result.error().error_message);
-
-    return;
+    return Error{std::format("Error while creating command pools: {}",
+                             result.error().error_message)};
   }
 
-  if (auto result = CreateCommandBuffers(); !result.has_value()) {
+  if (auto result = CreateCommandBuffers(); !result.has_value()) [[unlikely]] {
 
-    std::println("Error while creating command buffers: {}",
-                 result.error().error_message);
-
-    return;
+    return Error{std::format("Error while creating command buffers: {}",
+                             result.error().error_message)};
   }
+
+  return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
@@ -94,15 +89,15 @@ auto Vulkan::UnregisterX11() -> void {
  * INSTANCE *
  ************/
 
-auto Vulkan::CreateInstance() -> Result<void> {
+auto Vulkan::CreateInstance(std::string_view app_name) -> Result<void> {
 
   std::array<const char *, 2> extentions{vk::KHRSurfaceExtensionName,
                                          vk::KHRXlibSurfaceExtensionName};
   std::array<const char *, 1> layers{"VK_LAYER_KHRONOS_validation"};
 
   vk::ApplicationInfo application_info{
-      app_name_.c_str(), vk::makeApiVersion(0, 1, 0, 0), "No Engine",
-      vk::makeApiVersion(0, 1, 0, 0), vk::ApiVersion14};
+      std::string(app_name).c_str(), vk::makeApiVersion(0, 1, 0, 0),
+      "No Engine", vk::makeApiVersion(0, 1, 0, 0), vk::ApiVersion14};
 
   const vk::InstanceCreateInfo instance_create_info{{},
                                                     &application_info,
@@ -112,6 +107,7 @@ auto Vulkan::CreateInstance() -> Result<void> {
                                                     extentions.data()};
 
   vk::Instance instance{};
+
   if (auto result =
           vk::createInstance(&instance_create_info, nullptr, &instance);
       result != vk::Result::eSuccess) [[unlikely]]
@@ -136,6 +132,7 @@ auto Vulkan::CreateSurface(Display *display, Window window) -> Result<void> {
   vk::XlibSurfaceCreateInfoKHR create_info{{}, display, window};
 
   vk::SurfaceKHR surface{};
+
   if (auto result =
           instance_->createXlibSurfaceKHR(&create_info, nullptr, &surface);
       result != vk::Result::eSuccess) [[unlikely]]
@@ -393,9 +390,19 @@ auto Vulkan::CreateSurfaceCommandPool() -> Result<vk::CommandPool> {
  ******************/
 
 auto Vulkan::CreateCommandBuffers() -> Result<void> {
-  // graphics_command_buffer_ = CreateGraphicsCommandBuffer();
-  // surface_command_buffer_ = CreateSurfaceCommandBuffer();
-  return Error{"Not implemented"};
+  if (const auto result = CreateGraphicsCommandBuffer())
+    graphics_command_buffer_ = *result;
+  else
+    return Error{std::format("Error while creating graphics command buffer: {}",
+                             result.error().error_message)};
+
+  if (const auto result = CreateSurfaceCommandBuffer())
+    surface_command_buffer_ = *result;
+  else
+    return Error{std::format("Error while creating surface command buffer: {}",
+                             result.error().error_message)};
+
+  return {};
 }
 
 auto Vulkan::CreateGraphicsCommandBuffer() -> Result<vk::CommandBuffer> {
@@ -408,13 +415,31 @@ auto Vulkan::CreateGraphicsCommandBuffer() -> Result<vk::CommandBuffer> {
 
   auto command_buffer_allocate_info = vk::CommandBufferAllocateInfo{
       *graphics_command_pool_, vk::CommandBufferLevel::ePrimary, 1};
+
   auto devices = device_->allocateCommandBuffers(command_buffer_allocate_info);
 
   return {};
 }
 
 auto Vulkan::CreateSurfaceCommandBuffer() -> Result<vk::CommandBuffer> {
-  return Error{"Not implemented yet"};
+
+  if (!device_.has_value()) [[unlikely]]
+    return Error{"Device not initialized yet"};
+
+  if (!surface_command_pool_.has_value()) [[unlikely]]
+    return Error{"Surface command pool not initialized yet"};
+
+  auto command_buffer_allocate_info = vk::CommandBufferAllocateInfo{
+      *surface_command_pool_, vk::CommandBufferLevel::ePrimary, 1};
+
+  auto devices = device_->allocateCommandBuffers(command_buffer_allocate_info);
+
+  if (devices.empty())
+    return Error{"Failed to allocate surface command buffer"};
+
+  surface_command_buffer_ = devices.front();
+
+  return {};
 }
 
 } // namespace mc
