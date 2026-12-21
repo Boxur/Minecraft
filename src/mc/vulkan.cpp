@@ -339,9 +339,21 @@ auto Vulkan::PhysicalDevice::operator()(DoubleQueueIndexes queue_indexes)
                                 surface_queues_priorities.data()}};
 
   std::array<const char *, 0> device_extensions{};
-  vk::DeviceCreateInfo device_create_info{
-      {},      queue_create_infos.size(), queue_create_infos.data(), 0,
-      nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
+
+  vk::PhysicalDeviceVulkan13Features physical_device_vulkan_1_3_features{
+      vk::False, vk::False, vk::False, vk::False, vk::False,
+      vk::False, vk::False, vk::False, vk::False, vk::True,
+      vk::False, vk::False, vk::True,  vk::False};
+
+  vk::DeviceCreateInfo device_create_info{{},
+                                          queue_create_infos.size(),
+                                          queue_create_infos.data(),
+                                          0,
+                                          nullptr,
+                                          device_extensions.size(),
+                                          device_extensions.data(),
+                                          nullptr,
+                                          &physical_device_vulkan_1_3_features};
 
   return {device.createDevice(device_create_info), queue_indexes};
 }
