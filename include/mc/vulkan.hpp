@@ -107,6 +107,12 @@ private:
     vk::PhysicalDevice physical_device;
   };
 
+  /*************
+   * SWAPCHAIN *
+   *************/
+
+  auto CreateSwapchain() -> Result<void>;
+
   /****************
    * COMMAND POOL *
    ****************/
@@ -131,8 +137,11 @@ private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
 
+  std::optional<vk::PhysicalDevice> physical_device_;
   std::optional<vk::Device> device_;
   std::optional<QueueIndex> queue_index_;
+
+  std::optional<vk::SwapchainKHR> swapchain_{};
 
   std::optional<vk::CommandPool> graphics_command_pool_{};
   std::optional<vk::CommandPool> surface_command_pool_{};

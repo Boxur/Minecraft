@@ -4,7 +4,9 @@
 #include <X11/X.h>
 #include <X11/Xlib.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <print>
 #include <ranges>
 #include <tuple>
@@ -23,42 +25,47 @@ Vulkan::~Vulkan() { UnregisterX11(); }
 auto Vulkan::Init(std::string_view app_name, Display *display, Window window)
     -> Result<void> {
 
-  if (auto result = CreateInstance(app_name); !result.has_value())
-      [[unlikely]] {
-
+  if (auto result = CreateInstance(app_name); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating instance: {}",
                              result.error().error_message)};
-  }
 
   if (auto result = CreateSurface(display, window); !result.has_value())
-      [[unlikely]] {
-
+      [[unlikely]]
     return Error{std::format("Error while creating surface: {}",
                              result.error().error_message)};
-  }
 
-  if (auto result = CreateDevice(); !result.has_value()) [[unlikely]] {
-
+  if (auto result = CreateDevice(); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating device: {}",
                              result.error().error_message)};
-  }
 
-  if (auto result = CreateCommandPools(); !result.has_value()) [[unlikely]] {
+  if (auto result = CreateSwapchain(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating swapchain: {}",
+                             result.error().error_message)};
 
+  if (auto result = CreateCommandPools(); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating command pools: {}",
                              result.error().error_message)};
-  }
 
-  if (auto result = CreateCommandBuffers(); !result.has_value()) [[unlikely]] {
-
+  if (auto result = CreateCommandBuffers(); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating command buffers: {}",
                              result.error().error_message)};
-  }
 
   return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
+  if (surface_command_buffer_.has_value()) {
+    device_->freeCommandBuffers(*surface_command_pool_, 1,
+                                &*surface_command_buffer_);
+    surface_command_buffer_ = {};
+  }
+
+  if (graphics_command_buffer_.has_value()) {
+    device_->freeCommandBuffers(*graphics_command_pool_, 1,
+                                &*graphics_command_buffer_);
+    graphics_command_buffer_ = {};
+  }
+
   if (surface_command_pool_.has_value()) {
     device_->destroyCommandPool(*surface_command_pool_);
     surface_command_pool_ = {};
@@ -69,10 +76,21 @@ auto Vulkan::UnregisterX11() -> void {
     graphics_command_pool_ = {};
   }
 
+  if (swapchain_.has_value()) {
+    device_->destroySwapchainKHR(*swapchain_);
+    swapchain_ = {};
+  }
+
+  if (queue_index_.has_value())
+    queue_index_ = {};
+
   if (device_.has_value()) {
     device_->destroy();
     device_ = {};
   }
+
+  if (physical_device_.has_value())
+    physical_device_ = {};
 
   if (surface_.has_value()) {
     instance_->destroySurfaceKHR(*surface_);
@@ -91,8 +109,9 @@ auto Vulkan::UnregisterX11() -> void {
 
 auto Vulkan::CreateInstance(std::string_view app_name) -> Result<void> {
 
-  std::array<const char *, 2> extentions{vk::KHRSurfaceExtensionName,
-                                         vk::KHRXlibSurfaceExtensionName};
+  std::array<const char *, 3> extentions{
+      vk::KHRSurfaceExtensionName, vk::KHRXlibSurfaceExtensionName,
+      vk::KHRGetSurfaceCapabilities2ExtensionName};
   std::array<const char *, 1> layers{"VK_LAYER_KHRONOS_validation"};
 
   vk::ApplicationInfo application_info{
@@ -166,6 +185,7 @@ auto Vulkan::CreateDevice() -> Result<void> {
         std::get<DoubleQueueIndexes>(device.queue_index).graphics_queue_index,
         std::get<DoubleQueueIndexes>(device.queue_index).surface_queue_index);
 
+  physical_device_ = device.device;
   std::tie(device_, queue_index_) = std::visit(device, device.queue_index);
 
   return {};
@@ -294,7 +314,7 @@ auto Vulkan::PhysicalDevice::operator()(SingleQueueIndex queue_index)
       vk::DeviceQueueCreateInfo{
           {}, queue_index, queues_priorities.size(), queues_priorities.data()}};
 
-  std::array<const char *, 0> device_extensions{};
+  std::array<const char *, 1> device_extensions{vk::KHRSwapchainExtensionName};
   vk::DeviceCreateInfo device_create_info{
       {},      queue_create_infos.size(), queue_create_infos.data(), 0,
       nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
@@ -324,6 +344,79 @@ auto Vulkan::PhysicalDevice::operator()(DoubleQueueIndexes queue_indexes)
       nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
 
   return {device.createDevice(device_create_info), queue_indexes};
+}
+
+/*************
+ * SWAPCHAIN *
+ *************/
+
+auto Vulkan::CreateSwapchain() -> Result<void> {
+
+  if (!surface_.has_value())
+    return Error{"Surface not yet initialized"};
+
+  if (!physical_device_.has_value())
+    return Error{"Physical device not yet initialized"};
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  if (!queue_index_.has_value())
+    return Error{"Queue index not yet initialized"};
+
+  vk::SwapchainKHR swapchain{};
+
+  auto physical_device_properties =
+      physical_device_->getSurfaceCapabilities2KHR(*surface_);
+  auto min_image_count =
+      physical_device_properties.surfaceCapabilities.minImageCount;
+  auto extent = physical_device_properties.surfaceCapabilities.currentExtent;
+
+  std::vector<uint32_t> queue_family_indeces;
+  queue_family_indeces.reserve(2);
+  if (std::holds_alternative<DoubleQueueIndexes>(*queue_index_)) {
+    queue_family_indeces.emplace_back(
+        std::get<DoubleQueueIndexes>(*queue_index_).graphics_queue_index);
+    queue_family_indeces.emplace_back(
+        std::get<DoubleQueueIndexes>(*queue_index_).surface_queue_index);
+  }
+
+  auto swapchain_create_info = vk::SwapchainCreateInfoKHR{
+      {},
+      *surface_,
+      std::max(min_image_count, uint32_t{2}),
+      vk::Format::eB8G8R8A8Srgb,
+      vk::ColorSpaceKHR::eSrgbNonlinear,
+      extent,
+      1,
+      vk::ImageUsageFlags::BitsType::eColorAttachment,
+
+      std::holds_alternative<SingleQueueIndex>(*queue_index_)
+          ? vk::SharingMode::eExclusive
+          : vk::SharingMode::eConcurrent,
+
+      std::holds_alternative<SingleQueueIndex>(*queue_index_) ? uint32_t{}
+                                                              : uint32_t{2},
+
+      (queue_family_indeces.size() == 0) ? nullptr
+                                         : queue_family_indeces.data(),
+
+      vk::SurfaceTransformFlagBitsKHR::eIdentity,
+      vk::CompositeAlphaFlagBitsKHR::eOpaque,
+      vk::PresentModeKHR::eFifo,
+      vk::True,
+      {}
+
+  };
+
+  if (const auto result = device_->createSwapchainKHR(&swapchain_create_info,
+                                                      nullptr, &swapchain);
+      result != vk::Result::eSuccess)
+    return Error{"Failed to create swapchain"};
+
+  swapchain_ = swapchain;
+
+  return {};
 }
 
 /****************
@@ -418,7 +511,10 @@ auto Vulkan::CreateGraphicsCommandBuffer() -> Result<vk::CommandBuffer> {
 
   auto devices = device_->allocateCommandBuffers(command_buffer_allocate_info);
 
-  return {};
+  if (devices.empty())
+    return Error{"Failed to allocate graphics command buffer"};
+
+  return devices.front();
 }
 
 auto Vulkan::CreateSurfaceCommandBuffer() -> Result<vk::CommandBuffer> {
@@ -437,9 +533,7 @@ auto Vulkan::CreateSurfaceCommandBuffer() -> Result<vk::CommandBuffer> {
   if (devices.empty())
     return Error{"Failed to allocate surface command buffer"};
 
-  surface_command_buffer_ = devices.front();
-
-  return {};
+  return devices.front();
 }
 
 } // namespace mc
