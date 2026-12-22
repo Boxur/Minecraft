@@ -33,6 +33,14 @@ add_executable(mc
 
 target_link_libraries(mc mc_lib)
 
+add_custom_target(copy_assets
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/assets
+        ${CMAKE_BINARY_DIR}/assets
+    COMMENT "Copying assets"
+)
+add_dependencies(mc copy_assets)
+
 include(FetchContent)
 
 FetchContent_Declare(

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <print>
 #include <ranges>
 #include <tuple>
@@ -18,12 +20,15 @@
 #include <vulkan/vulkan_handles.hpp>
 #include <vulkan/vulkan_structs.hpp>
 
+#define RBF Error{"Not implemented"}
+
 namespace mc {
 
 Vulkan::~Vulkan() { UnregisterX11(); }
 
-auto Vulkan::Init(std::string_view app_name, Display *display, Window window)
-    -> Result<void> {
+auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
+                  std::filesystem::path vertex_shader_path,
+                  std::filesystem::path fragment_shader_path) -> Result<void> {
 
   if (auto result = CreateInstance(app_name); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating instance: {}",
@@ -42,6 +47,10 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window)
     return Error{std::format("Error while creating queue: {}",
                              result.error().error_message)};
 
+  if (auto result = CreateFence(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating fence: {}",
+                             result.error().error_message)};
+
   if (auto result = CreateSwapchain(); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating swapchain: {}",
                              result.error().error_message)};
@@ -54,48 +63,69 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window)
     return Error{std::format("Error while creating command buffer: {}",
                              result.error().error_message)};
 
+  if (auto result =
+          CreateShaderModules(vertex_shader_path, fragment_shader_path);
+      !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating shader module: {}",
+                             result.error().error_message)};
+
   return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
 
+  if (fragment_shader_module_.has_value()) {
+    device_->destroyShaderModule(*fragment_shader_module_);
+    fragment_shader_module_.reset();
+  }
+
+  if (vertex_shader_module_.has_value()) {
+    device_->destroyShaderModule(*vertex_shader_module_);
+    vertex_shader_module_.reset();
+  }
+
   if (command_buffer_.has_value()) {
     device_->freeCommandBuffers(*command_pool_, 1, &*command_buffer_);
-    command_buffer_ = {};
+    command_buffer_.reset();
   }
 
   if (command_pool_.has_value()) {
     device_->destroyCommandPool(*command_pool_);
-    command_pool_ = {};
+    command_pool_.reset();
   }
 
   if (swapchain_.has_value()) {
     device_->destroySwapchainKHR(*swapchain_);
-    swapchain_ = {};
+    swapchain_.reset();
+  }
+
+  if (fence_.has_value()) {
+    device_->destroyFence(*fence_);
+    fence_.reset();
   }
 
   if (queue_.has_value())
-    queue_ = {};
+    queue_.reset();
 
   if (queue_index_.has_value())
-    queue_index_ = {};
+    queue_index_.reset();
 
   if (device_.has_value()) {
     device_->destroy();
-    device_ = {};
+    device_.reset();
   }
 
   if (physical_device_.has_value())
-    physical_device_ = {};
+    physical_device_.reset();
 
   if (surface_.has_value()) {
     instance_->destroySurfaceKHR(*surface_);
-    surface_ = {};
+    surface_.reset();
   }
 
   if (instance_.has_value()) {
     instance_->destroy();
-    instance_ = {};
+    instance_.reset();
   }
 }
 
@@ -388,6 +418,30 @@ auto Vulkan::CreateQueue() -> Result<void> {
   return {};
 }
 
+/*********
+ * FENCE *
+ *********/
+
+auto Vulkan::CreateFence() -> Result<void> {
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  const auto fence_create_info = vk::FenceCreateInfo{};
+
+  vk::Fence fence;
+
+  if (const auto result =
+          device_->createFence(&fence_create_info, nullptr, &fence);
+      result != vk::Result::eSuccess)
+    return Error{
+        std::format("Error creating fence: {}", static_cast<int>(result))};
+
+  fence_ = fence;
+
+  return {};
+}
+
 /*************
  * SWAPCHAIN *
  *************/
@@ -508,6 +562,98 @@ auto Vulkan::CreateCommandBuffer() -> Result<void> {
   command_buffer_ = devices.front();
 
   return {};
+}
+
+/*****************
+ * SHADER MODULE *
+ *****************/
+
+auto Vulkan::CreateShaderModules(std::filesystem::path vertex_shader_path,
+                                 std::filesystem::path fragment_shader_path)
+    -> Result<void> {
+
+  if (const auto result = CreateVertexShaderModule(vertex_shader_path))
+    vertex_shader_module_ = *result;
+  else
+    return Error{std::format("Error while creating vertex shader module: {}",
+                             result.error().error_message)};
+
+  if (const auto result = CreateFragmentShaderModule(fragment_shader_path))
+    fragment_shader_module_ = *result;
+  else
+    return Error{std::format("Error while creating fragment shader module: {}",
+                             result.error().error_message)};
+
+  return {};
+}
+
+auto Vulkan::CreateVertexShaderModule(std::filesystem::path shader_path)
+    -> Result<vk::ShaderModule> {
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  const auto code{ReadShaderCode(shader_path)};
+  if (!code.has_value())
+    return Error{std::format("Error while reading vertex shader file: {}",
+                             code.error().error_message)};
+
+  const auto shader_module_create_info =
+      vk::ShaderModuleCreateInfo{{}, code->size() * 4, code->data()};
+
+  vk::ShaderModule shader_module{};
+
+  if (const auto result = device_->createShaderModule(
+          &shader_module_create_info, nullptr, &shader_module);
+      result != vk::Result::eSuccess)
+    return Error{"Failed to create shader module"};
+
+  return shader_module;
+}
+
+auto Vulkan::CreateFragmentShaderModule(std::filesystem::path shader_path)
+    -> Result<vk::ShaderModule> {
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  const auto code{ReadShaderCode(shader_path)};
+  if (!code.has_value())
+    return Error{std::format("Error while reading vertex shader file: {}",
+                             code.error().error_message)};
+
+  const auto shader_module_create_info =
+      vk::ShaderModuleCreateInfo{{}, code->size() * 4, code->data()};
+
+  vk::ShaderModule shader_module{};
+
+  if (const auto result = device_->createShaderModule(
+          &shader_module_create_info, nullptr, &shader_module);
+      result != vk::Result::eSuccess)
+    return Error{"Failed to create shader module"};
+
+  return shader_module;
+}
+
+auto Vulkan::ReadShaderCode(std::filesystem::path shader_path)
+    -> Result<std::vector<std::uint32_t>> {
+
+  std::ifstream shader_file(shader_path, std::ios::binary | std::ios::ate);
+  if (!shader_file.is_open())
+    return Error{"Shader file failed to open"};
+
+  std::size_t code_size = shader_file.tellg();
+
+  if (code_size == 0 || code_size % 4 != 0)
+    return Error{"Shader file has invalid size"};
+
+  shader_file.seekg(0);
+
+  std::vector<std::uint32_t> code(code_size / 4);
+
+  shader_file.read(reinterpret_cast<char *>(code.data()), code_size);
+
+  return std::move(code);
 }
 
 } // namespace mc

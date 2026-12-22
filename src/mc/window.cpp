@@ -2,6 +2,7 @@
 #include "mc/vulkan.hpp"
 #include <X11/X.h>
 #include <X11/Xlib.h>
+#include <filesystem>
 #include <print>
 #include <vulkan/vulkan.hpp>
 
@@ -30,7 +31,10 @@ Window::Window(std::uint32_t width, std::uint32_t height, std::string name)
                    MotionNotify);
   XStoreName(display_, window_, name_.c_str());
   XMapWindow(display_, window_);
-  if (const auto result = vulkan_.Init(name_, display_, window_);
+  if (const auto result =
+          vulkan_.Init(name_, display_, window_,
+                       std::filesystem::current_path() / "assets/vert.spv",
+                       std::filesystem::current_path() / "assets/frag.spv");
       !result.has_value()) {
 
     vulkan_.UnregisterX11();

@@ -10,6 +10,7 @@
 #include <X11/X.h>
 #include <X11/Xlib.h>
 
+#include <filesystem>
 #include <variant>
 
 namespace mc {
@@ -38,8 +39,9 @@ public:
 
   ~Vulkan();
 
-  auto Init(std::string_view app_name, XDisplay *display, XWindow window)
-      -> Result<void>;
+  auto Init(std::string_view app_name, XDisplay *display, XWindow window,
+            std::filesystem::path vertex_shader_path,
+            std::filesystem::path fragment_shader_path) -> Result<void>;
 
   auto UnregisterX11() -> void;
 
@@ -69,6 +71,7 @@ private:
   using QueueIndex = std::variant<SingleQueueIndex, DoubleQueueIndexes>;
 
   auto CreateDevice() -> Result<void>;
+
   auto CreateDevice(SingleQueueIndex queue_index, vk::PhysicalDevice device)
       -> std::pair<vk::Device, QueueIndex>;
   auto CreateDevice(DoubleQueueIndexes queue_indexes, vk::PhysicalDevice device)
@@ -113,6 +116,12 @@ private:
 
   auto CreateQueue() -> Result<void>;
 
+  /*********
+   * FENCE *
+   *********/
+
+  auto CreateFence() -> Result<void>;
+
   /*************
    * SWAPCHAIN *
    *************/
@@ -131,6 +140,23 @@ private:
 
   auto CreateCommandBuffer() -> Result<void>;
 
+  /*****************
+   * SHADER MODULE *
+   *****************/
+
+  auto CreateShaderModules(std::filesystem::path vertex_shader_path,
+                           std::filesystem::path fragment_shader_path)
+      -> Result<void>;
+
+  auto CreateVertexShaderModule(std::filesystem::path shader_path)
+      -> Result<vk::ShaderModule>;
+
+  auto CreateFragmentShaderModule(std::filesystem::path shader_path)
+      -> Result<vk::ShaderModule>;
+
+  auto ReadShaderCode(std::filesystem::path shader_path)
+      -> Result<std::vector<std::uint32_t>>;
+
 private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
@@ -139,13 +165,18 @@ private:
   std::optional<vk::Device> device_;
   std::optional<QueueIndex> queue_index_;
 
+  std::optional<vk::Queue> queue_{};
+
+  std::optional<vk::Fence> fence_{};
+
   std::optional<vk::SwapchainKHR> swapchain_{};
 
   std::optional<vk::CommandPool> command_pool_{};
 
   std::optional<vk::CommandBuffer> command_buffer_{};
 
-  std::optional<vk::Queue> queue_{};
+  std::optional<vk::ShaderModule> vertex_shader_module_{};
+  std::optional<vk::ShaderModule> fragment_shader_module_{};
 };
 
 } // namespace mc
