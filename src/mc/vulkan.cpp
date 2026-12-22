@@ -38,48 +38,44 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window)
     return Error{std::format("Error while creating device: {}",
                              result.error().error_message)};
 
+  if (auto result = CreateQueue(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating queue: {}",
+                             result.error().error_message)};
+
   if (auto result = CreateSwapchain(); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating swapchain: {}",
                              result.error().error_message)};
 
-  if (auto result = CreateCommandPools(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating command pools: {}",
+  if (auto result = CreateCommandPool(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating command pool: {}",
                              result.error().error_message)};
 
-  if (auto result = CreateCommandBuffers(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating command buffers: {}",
+  if (auto result = CreateCommandBuffer(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating command buffer: {}",
                              result.error().error_message)};
 
   return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
-  if (surface_command_buffer_.has_value()) {
-    device_->freeCommandBuffers(*surface_command_pool_, 1,
-                                &*surface_command_buffer_);
-    surface_command_buffer_ = {};
+
+  if (command_buffer_.has_value()) {
+    device_->freeCommandBuffers(*command_pool_, 1, &*command_buffer_);
+    command_buffer_ = {};
   }
 
-  if (graphics_command_buffer_.has_value()) {
-    device_->freeCommandBuffers(*graphics_command_pool_, 1,
-                                &*graphics_command_buffer_);
-    graphics_command_buffer_ = {};
-  }
-
-  if (surface_command_pool_.has_value()) {
-    device_->destroyCommandPool(*surface_command_pool_);
-    surface_command_pool_ = {};
-  }
-
-  if (graphics_command_pool_.has_value()) {
-    device_->destroyCommandPool(*graphics_command_pool_);
-    graphics_command_pool_ = {};
+  if (command_pool_.has_value()) {
+    device_->destroyCommandPool(*command_pool_);
+    command_pool_ = {};
   }
 
   if (swapchain_.has_value()) {
     device_->destroySwapchainKHR(*swapchain_);
     swapchain_ = {};
   }
+
+  if (queue_.has_value())
+    queue_ = {};
 
   if (queue_index_.has_value())
     queue_index_ = {};
@@ -186,9 +182,67 @@ auto Vulkan::CreateDevice() -> Result<void> {
         std::get<DoubleQueueIndexes>(device.queue_index).surface_queue_index);
 
   physical_device_ = device.device;
-  std::tie(device_, queue_index_) = std::visit(device, device.queue_index);
+  std::tie(device_, queue_index_) = std::visit(
+      [this](auto queue_index) -> std::pair<vk::Device, QueueIndex> {
+        return CreateDevice(queue_index, *physical_device_);
+      },
+      device.queue_index);
 
   return {};
+}
+
+auto Vulkan::CreateDevice(SingleQueueIndex queue_index,
+                          vk::PhysicalDevice device)
+    -> std::pair<vk::Device, QueueIndex> {
+  std::array<float, 2> queues_priorities = {1.0f, 1.0f};
+
+  std::array<vk::DeviceQueueCreateInfo, 1> queue_create_infos{
+      vk::DeviceQueueCreateInfo{
+          {}, queue_index, queues_priorities.size(), queues_priorities.data()}};
+
+  std::array<const char *, 1> device_extensions{vk::KHRSwapchainExtensionName};
+  vk::DeviceCreateInfo device_create_info{
+      {},      queue_create_infos.size(), queue_create_infos.data(), 0,
+      nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
+
+  return {device.createDevice(device_create_info), queue_index};
+}
+
+auto Vulkan::CreateDevice(DoubleQueueIndexes queue_indexes,
+                          vk::PhysicalDevice device)
+    -> std::pair<vk::Device, QueueIndex> {
+  std::array<float, 1> graphics_queues_priorities = {1.0f};
+  std::array<float, 1> surface_queues_priorities = {1.0f};
+
+  std::array<vk::DeviceQueueCreateInfo, 2> queue_create_infos{
+      vk::DeviceQueueCreateInfo{{},
+                                queue_indexes.graphics_queue_index,
+                                graphics_queues_priorities.size(),
+                                graphics_queues_priorities.data()},
+
+      vk::DeviceQueueCreateInfo{{},
+                                queue_indexes.surface_queue_index,
+                                surface_queues_priorities.size(),
+                                surface_queues_priorities.data()}};
+
+  std::array<const char *, 0> device_extensions{};
+
+  vk::PhysicalDeviceVulkan13Features physical_device_vulkan_1_3_features{
+      vk::False, vk::False, vk::False, vk::False, vk::False,
+      vk::False, vk::False, vk::False, vk::False, vk::True,
+      vk::False, vk::False, vk::True,  vk::False};
+
+  vk::DeviceCreateInfo device_create_info{{},
+                                          queue_create_infos.size(),
+                                          queue_create_infos.data(),
+                                          0,
+                                          nullptr,
+                                          device_extensions.size(),
+                                          device_extensions.data(),
+                                          nullptr,
+                                          &physical_device_vulkan_1_3_features};
+
+  return {device.createDevice(device_create_info), queue_indexes};
 }
 
 auto Vulkan::ChoosePhysicalDevice() const -> Result<PhysicalDevice> {
@@ -306,56 +360,32 @@ auto Vulkan::ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
   return {};
 }
 
-auto Vulkan::PhysicalDevice::operator()(SingleQueueIndex queue_index)
-    -> std::pair<vk::Device, QueueIndex> {
-  std::array<float, 2> queues_priorities = {1.0f, 1.0f};
+/*********
+ * QUEUE *
+ *********/
 
-  std::array<vk::DeviceQueueCreateInfo, 1> queue_create_infos{
-      vk::DeviceQueueCreateInfo{
-          {}, queue_index, queues_priorities.size(), queues_priorities.data()}};
+auto Vulkan::CreateQueue() -> Result<void> {
 
-  std::array<const char *, 1> device_extensions{vk::KHRSwapchainExtensionName};
-  vk::DeviceCreateInfo device_create_info{
-      {},      queue_create_infos.size(), queue_create_infos.data(), 0,
-      nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
 
-  return {device.createDevice(device_create_info), queue_index};
-}
+  if (!queue_index_.has_value())
+    return Error{"Queue index not yet initialized"};
 
-auto Vulkan::PhysicalDevice::operator()(DoubleQueueIndexes queue_indexes)
-    -> std::pair<vk::Device, QueueIndex> {
-  std::array<float, 1> graphics_queues_priorities = {1.0f};
-  std::array<float, 1> surface_queues_priorities = {1.0f};
+  const auto surface_queue_family_index =
+      std::holds_alternative<SingleQueueIndex>(*queue_index_)
+          ? std::get<SingleQueueIndex>(*queue_index_)
+          : std::get<DoubleQueueIndexes>(*queue_index_).surface_queue_index;
 
-  std::array<vk::DeviceQueueCreateInfo, 2> queue_create_infos{
-      vk::DeviceQueueCreateInfo{{},
-                                queue_indexes.graphics_queue_index,
-                                graphics_queues_priorities.size(),
-                                graphics_queues_priorities.data()},
+  const uint32_t surface_queue_index =
+      std::holds_alternative<SingleQueueIndex>(*queue_index_) ? 0 : 1;
 
-      vk::DeviceQueueCreateInfo{{},
-                                queue_indexes.surface_queue_index,
-                                surface_queues_priorities.size(),
-                                surface_queues_priorities.data()}};
+  auto device_queue_info =
+      vk::DeviceQueueInfo2{{}, surface_queue_family_index, surface_queue_index};
 
-  std::array<const char *, 0> device_extensions{};
+  queue_ = device_->getQueue2(device_queue_info);
 
-  vk::PhysicalDeviceVulkan13Features physical_device_vulkan_1_3_features{
-      vk::False, vk::False, vk::False, vk::False, vk::False,
-      vk::False, vk::False, vk::False, vk::False, vk::True,
-      vk::False, vk::False, vk::True,  vk::False};
-
-  vk::DeviceCreateInfo device_create_info{{},
-                                          queue_create_infos.size(),
-                                          queue_create_infos.data(),
-                                          0,
-                                          nullptr,
-                                          device_extensions.size(),
-                                          device_extensions.data(),
-                                          nullptr,
-                                          &physical_device_vulkan_1_3_features};
-
-  return {device.createDevice(device_create_info), queue_indexes};
+  return {};
 }
 
 /*************
@@ -393,7 +423,7 @@ auto Vulkan::CreateSwapchain() -> Result<void> {
         std::get<DoubleQueueIndexes>(*queue_index_).surface_queue_index);
   }
 
-  auto swapchain_create_info = vk::SwapchainCreateInfoKHR{
+  const auto swapchain_create_info = vk::SwapchainCreateInfoKHR{
       {},
       *surface_,
       std::max(min_image_count, uint32_t{2}),
@@ -435,26 +465,7 @@ auto Vulkan::CreateSwapchain() -> Result<void> {
  * COMMAND POOL *
  ****************/
 
-auto Vulkan::CreateCommandPools() -> Result<void> {
-
-  if (const auto graphics_command_pool = CreateGraphicsCommandPool();
-      graphics_command_pool.has_value())
-    graphics_command_pool_ = *graphics_command_pool;
-  else [[unlikely]]
-    return Error(std::format("Error while creating graphics command pool: {}",
-                             graphics_command_pool.error().error_message));
-
-  if (const auto surface_command_pool = CreateSurfaceCommandPool();
-      surface_command_pool.has_value())
-    surface_command_pool_ = *surface_command_pool;
-  else [[unlikely]]
-    return Error{std::format("Error while creating surface command pool: {}",
-                             surface_command_pool.error().error_message)};
-
-  return {};
-}
-
-auto Vulkan::CreateGraphicsCommandPool() -> Result<vk::CommandPool> {
+auto Vulkan::CreateCommandPool() -> Result<void> {
 
   if (!device_.has_value()) [[unlikely]]
     return Error{"Device not initialized yet"};
@@ -469,83 +480,34 @@ auto Vulkan::CreateGraphicsCommandPool() -> Result<vk::CommandPool> {
 
   auto command_pool_create_info = vk::CommandPoolCreateInfo{{}, queue_index};
 
-  return device_->createCommandPool(command_pool_create_info);
-}
+  command_pool_ = device_->createCommandPool(command_pool_create_info);
 
-auto Vulkan::CreateSurfaceCommandPool() -> Result<vk::CommandPool> {
-
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not initialized yet"};
-
-  if (!queue_index_.has_value()) [[unlikely]]
-    return Error{"Queue indexes not found yet"};
-
-  auto queue_index =
-      std::holds_alternative<SingleQueueIndex>(*queue_index_)
-          ? std::get<SingleQueueIndex>(*queue_index_)
-          : std::get<DoubleQueueIndexes>(*queue_index_).surface_queue_index;
-
-  auto command_pool_create_info = vk::CommandPoolCreateInfo{{}, queue_index};
-
-  return device_->createCommandPool(command_pool_create_info);
+  return {};
 }
 
 /******************
  * COMMAND BUFFER *
  ******************/
 
-auto Vulkan::CreateCommandBuffers() -> Result<void> {
-  if (const auto result = CreateGraphicsCommandBuffer())
-    graphics_command_buffer_ = *result;
-  else
-    return Error{std::format("Error while creating graphics command buffer: {}",
-                             result.error().error_message)};
-
-  if (const auto result = CreateSurfaceCommandBuffer())
-    surface_command_buffer_ = *result;
-  else
-    return Error{std::format("Error while creating surface command buffer: {}",
-                             result.error().error_message)};
-
-  return {};
-}
-
-auto Vulkan::CreateGraphicsCommandBuffer() -> Result<vk::CommandBuffer> {
+auto Vulkan::CreateCommandBuffer() -> Result<void> {
 
   if (!device_.has_value()) [[unlikely]]
     return Error{"Device not yet initialized"};
 
-  if (!graphics_command_pool_.has_value()) [[unlikely]]
+  if (!command_pool_.has_value()) [[unlikely]]
     return Error{"Graphics command pool not yet initialized"};
 
   auto command_buffer_allocate_info = vk::CommandBufferAllocateInfo{
-      *graphics_command_pool_, vk::CommandBufferLevel::ePrimary, 1};
+      *command_pool_, vk::CommandBufferLevel::ePrimary, 1};
 
   auto devices = device_->allocateCommandBuffers(command_buffer_allocate_info);
 
   if (devices.empty())
     return Error{"Failed to allocate graphics command buffer"};
 
-  return devices.front();
-}
+  command_buffer_ = devices.front();
 
-auto Vulkan::CreateSurfaceCommandBuffer() -> Result<vk::CommandBuffer> {
-
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not initialized yet"};
-
-  if (!surface_command_pool_.has_value()) [[unlikely]]
-    return Error{"Surface command pool not initialized yet"};
-
-  auto command_buffer_allocate_info = vk::CommandBufferAllocateInfo{
-      *surface_command_pool_, vk::CommandBufferLevel::ePrimary, 1};
-
-  auto devices = device_->allocateCommandBuffers(command_buffer_allocate_info);
-
-  if (devices.empty())
-    return Error{"Failed to allocate surface command buffer"};
-
-  return devices.front();
+  return {};
 }
 
 } // namespace mc

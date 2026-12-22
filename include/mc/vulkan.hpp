@@ -10,8 +10,6 @@
 #include <X11/X.h>
 #include <X11/Xlib.h>
 
-#include <expected>
-#include <string>
 #include <variant>
 
 namespace mc {
@@ -64,7 +62,17 @@ private:
   struct PhysicalDevice;
   struct PhysicalDeviceInfo;
 
+  using SingleQueueIndex = std::uint32_t;
+
+  struct DoubleQueueIndexes;
+
+  using QueueIndex = std::variant<SingleQueueIndex, DoubleQueueIndexes>;
+
   auto CreateDevice() -> Result<void>;
+  auto CreateDevice(SingleQueueIndex queue_index, vk::PhysicalDevice device)
+      -> std::pair<vk::Device, QueueIndex>;
+  auto CreateDevice(DoubleQueueIndexes queue_indexes, vk::PhysicalDevice device)
+      -> std::pair<vk::Device, QueueIndex>;
 
   auto ChoosePhysicalDevice() const -> Result<PhysicalDevice>;
 
@@ -82,22 +90,14 @@ private:
                                 std::uint32_t queue_family_count) const
       -> Result<std::optional<std::uint32_t>>;
 
-  using SingleQueueIndex = std::uint32_t;
-
   struct DoubleQueueIndexes {
     std::uint32_t graphics_queue_index;
     std::uint32_t surface_queue_index;
   };
 
-  using QueueIndex = std::variant<SingleQueueIndex, DoubleQueueIndexes>;
-
   struct PhysicalDevice {
     vk::PhysicalDevice device;
     QueueIndex queue_index;
-    auto operator()(SingleQueueIndex queue_index)
-        -> std::pair<vk::Device, QueueIndex>;
-    auto operator()(DoubleQueueIndexes queue_indexes)
-        -> std::pair<vk::Device, QueueIndex>;
   };
 
   struct PhysicalDeviceInfo {
@@ -106,6 +106,12 @@ private:
     std::optional<std::uint32_t> surface_queue_index;
     vk::PhysicalDevice physical_device;
   };
+
+  /*********
+   * QUEUE *
+   *********/
+
+  auto CreateQueue() -> Result<void>;
 
   /*************
    * SWAPCHAIN *
@@ -117,21 +123,13 @@ private:
    * COMMAND POOL *
    ****************/
 
-  auto CreateCommandPools() -> Result<void>;
-
-  auto CreateGraphicsCommandPool() -> Result<vk::CommandPool>;
-
-  auto CreateSurfaceCommandPool() -> Result<vk::CommandPool>;
+  auto CreateCommandPool() -> Result<void>;
 
   /******************
    * COMMAND BUFFER *
    ******************/
 
-  auto CreateCommandBuffers() -> Result<void>;
-
-  auto CreateGraphicsCommandBuffer() -> Result<vk::CommandBuffer>;
-
-  auto CreateSurfaceCommandBuffer() -> Result<vk::CommandBuffer>;
+  auto CreateCommandBuffer() -> Result<void>;
 
 private:
   std::optional<vk::Instance> instance_{};
@@ -143,11 +141,11 @@ private:
 
   std::optional<vk::SwapchainKHR> swapchain_{};
 
-  std::optional<vk::CommandPool> graphics_command_pool_{};
-  std::optional<vk::CommandPool> surface_command_pool_{};
+  std::optional<vk::CommandPool> command_pool_{};
 
-  std::optional<vk::CommandBuffer> graphics_command_buffer_{};
-  std::optional<vk::CommandBuffer> surface_command_buffer_{};
+  std::optional<vk::CommandBuffer> command_buffer_{};
+
+  std::optional<vk::Queue> queue_{};
 };
 
 } // namespace mc
