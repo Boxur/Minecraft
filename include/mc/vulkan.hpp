@@ -157,6 +157,12 @@ private:
   auto ReadShaderCode(std::filesystem::path shader_path)
       -> Result<std::vector<std::uint32_t>>;
 
+  /*******************
+   * PIPELINE LAYOUT *
+   *******************/
+
+  auto CreatePipelineLayout() -> Result<void>;
+
 private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
@@ -177,6 +183,8 @@ private:
 
   std::optional<vk::ShaderModule> vertex_shader_module_{};
   std::optional<vk::ShaderModule> fragment_shader_module_{};
+
+  std::optional<vk::PipelineLayout> pipeline_layout_{};
 };
 
 } // namespace mc

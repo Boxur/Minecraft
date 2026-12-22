@@ -69,10 +69,19 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
     return Error{std::format("Error while creating shader module: {}",
                              result.error().error_message)};
 
+  if (auto result = CreatePipelineLayout(); !result.has_value())
+    return Error{std::format("Error while creating pipeline layout: {}",
+                             result.error().error_message)};
+
   return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
+
+  if (pipeline_layout_.has_value()) {
+    device_->destroyPipelineLayout(*pipeline_layout_);
+    pipeline_layout_.reset();
+  }
 
   if (fragment_shader_module_.has_value()) {
     device_->destroyShaderModule(*fragment_shader_module_);
@@ -654,6 +663,30 @@ auto Vulkan::ReadShaderCode(std::filesystem::path shader_path)
   shader_file.read(reinterpret_cast<char *>(code.data()), code_size);
 
   return std::move(code);
+}
+
+/*******************
+ * PIPELINE LAYOUT *
+ *******************/
+
+auto Vulkan::CreatePipelineLayout() -> Result<void> {
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  vk::PipelineLayout pipeline_layout{};
+
+  const auto pipeline_layout_create_info =
+      vk::PipelineLayoutCreateInfo{{}, 0, nullptr, 0, nullptr};
+
+  if (const auto result = device_->createPipelineLayout(
+          &pipeline_layout_create_info, nullptr, &pipeline_layout);
+      result != vk::Result::eSuccess)
+    return Error{"Failed to create pipeline layout"};
+
+  pipeline_layout_ = pipeline_layout;
+
+  return {};
 }
 
 } // namespace mc
