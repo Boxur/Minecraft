@@ -163,6 +163,54 @@ private:
 
   auto CreatePipelineLayout() -> Result<void>;
 
+  /*********************
+   * GRAPHICS PIPELINE *
+   *********************/
+
+  auto CreateGraphicsPipeline() -> Result<void>;
+
+  auto GeneratePipelineShaderStageCreateInfo(
+      std::string_view name, vk::ShaderModule module,
+      vk::ShaderStageFlagBits shader_stage_flag_bits) const
+      -> vk::PipelineShaderStageCreateInfo;
+
+  auto GenerateVertexInputBindingDescription() const
+      -> vk::VertexInputBindingDescription;
+
+  auto GenerateVertexInputAttributeDescription() const
+      -> vk::VertexInputAttributeDescription;
+
+  auto GeneratePipelineVertexInputStateCreateInfo(
+      std::span<vk::VertexInputBindingDescription> binding_descriptions,
+      std::span<vk::VertexInputAttributeDescription> attribure_descriptions)
+      const -> vk::PipelineVertexInputStateCreateInfo;
+
+  auto GeneratePipelineInputAssemblyStateCreateInfo() const
+      -> vk::PipelineInputAssemblyStateCreateInfo;
+
+  auto
+  GeneratePipelineViewportStateCreateInfo(std::span<vk::Viewport> viewports,
+                                          std::span<vk::Rect2D> scissors) const
+      -> vk::PipelineViewportStateCreateInfo;
+
+  auto GeneratePipelineRasterizationStateCreateInfo() const
+      -> vk::PipelineRasterizationStateCreateInfo;
+
+  auto GeneratePipelineMultisampleStateCreateInfo() const
+      -> vk::PipelineMultisampleStateCreateInfo;
+
+  auto GeneratePipelineColorBlendStateCreateInfo(
+      std::span<vk::PipelineColorBlendAttachmentState> attachments) const
+      -> vk::PipelineColorBlendStateCreateInfo;
+
+  auto GeneratePipelineDynamicStateCreateInfo(
+      std::span<vk::DynamicState> dynamic_states) const
+      -> vk::PipelineDynamicStateCreateInfo;
+
+  auto GeneratePipelineRenderingCreateInfo(
+      std::span<vk::Format> color_attachment_formats) const
+      -> vk::PipelineRenderingCreateInfo;
+
 private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
@@ -185,6 +233,8 @@ private:
   std::optional<vk::ShaderModule> fragment_shader_module_{};
 
   std::optional<vk::PipelineLayout> pipeline_layout_{};
+
+  std::optional<vk::Pipeline> graphics_pipeline_{};
 };
 
 } // namespace mc

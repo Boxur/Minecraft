@@ -73,10 +73,19 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
     return Error{std::format("Error while creating pipeline layout: {}",
                              result.error().error_message)};
 
+  if (auto result = CreateGraphicsPipeline(); !result.has_value())
+    return Error{std::format("Error while creating graphics pipeline: {}",
+                             result.error().error_message)};
+
   return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
+
+  if (graphics_pipeline_.has_value()) {
+    device_->destroyPipeline(*graphics_pipeline_);
+    graphics_pipeline_.reset();
+  }
 
   if (pipeline_layout_.has_value()) {
     device_->destroyPipelineLayout(*pipeline_layout_);
@@ -240,9 +249,22 @@ auto Vulkan::CreateDevice(SingleQueueIndex queue_index,
           {}, queue_index, queues_priorities.size(), queues_priorities.data()}};
 
   std::array<const char *, 1> device_extensions{vk::KHRSwapchainExtensionName};
-  vk::DeviceCreateInfo device_create_info{
-      {},      queue_create_infos.size(), queue_create_infos.data(), 0,
-      nullptr, device_extensions.size(),  device_extensions.data(),  nullptr};
+
+  vk::PhysicalDeviceVulkan13Features physical_device_vulkan_1_3_features{};
+
+  physical_device_vulkan_1_3_features.setDynamicRendering(vk::True);
+
+  physical_device_vulkan_1_3_features.setSynchronization2(vk::True);
+
+  vk::DeviceCreateInfo device_create_info{{},
+                                          queue_create_infos.size(),
+                                          queue_create_infos.data(),
+                                          0,
+                                          nullptr,
+                                          device_extensions.size(),
+                                          device_extensions.data(),
+                                          nullptr,
+                                          &physical_device_vulkan_1_3_features};
 
   return {device.createDevice(device_create_info), queue_index};
 }
@@ -266,10 +288,11 @@ auto Vulkan::CreateDevice(DoubleQueueIndexes queue_indexes,
 
   std::array<const char *, 0> device_extensions{};
 
-  vk::PhysicalDeviceVulkan13Features physical_device_vulkan_1_3_features{
-      vk::False, vk::False, vk::False, vk::False, vk::False,
-      vk::False, vk::False, vk::False, vk::False, vk::True,
-      vk::False, vk::False, vk::True,  vk::False};
+  vk::PhysicalDeviceVulkan13Features physical_device_vulkan_1_3_features{};
+
+  physical_device_vulkan_1_3_features.setDynamicRendering(vk::True);
+
+  physical_device_vulkan_1_3_features.setSynchronization2(vk::True);
 
   vk::DeviceCreateInfo device_create_info{{},
                                           queue_create_infos.size(),
@@ -342,7 +365,7 @@ auto Vulkan::CalculatePhysicalDeviceInfo(vk::PhysicalDevice device) const
       score |= 0b0100;
       surface_queue_family = queue_family;
     }
-  } else
+  } else [[unlikely]]
     return Error{
         std::format("Error while calculating surface queue family index: {}",
                     queue_family_result.error().error_message)};
@@ -405,10 +428,10 @@ auto Vulkan::ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
 
 auto Vulkan::CreateQueue() -> Result<void> {
 
-  if (!device_.has_value())
+  if (!device_.has_value()) [[unlikely]]
     return Error{"Device not yet initialized"};
 
-  if (!queue_index_.has_value())
+  if (!queue_index_.has_value()) [[unlikely]]
     return Error{"Queue index not yet initialized"};
 
   const auto surface_queue_family_index =
@@ -433,7 +456,7 @@ auto Vulkan::CreateQueue() -> Result<void> {
 
 auto Vulkan::CreateFence() -> Result<void> {
 
-  if (!device_.has_value())
+  if (!device_.has_value()) [[unlikely]]
     return Error{"Device not yet initialized"};
 
   const auto fence_create_info = vk::FenceCreateInfo{};
@@ -442,7 +465,7 @@ auto Vulkan::CreateFence() -> Result<void> {
 
   if (const auto result =
           device_->createFence(&fence_create_info, nullptr, &fence);
-      result != vk::Result::eSuccess)
+      result != vk::Result::eSuccess) [[unlikely]]
     return Error{
         std::format("Error creating fence: {}", static_cast<int>(result))};
 
@@ -457,16 +480,16 @@ auto Vulkan::CreateFence() -> Result<void> {
 
 auto Vulkan::CreateSwapchain() -> Result<void> {
 
-  if (!surface_.has_value())
+  if (!surface_.has_value()) [[unlikely]]
     return Error{"Surface not yet initialized"};
 
-  if (!physical_device_.has_value())
+  if (!physical_device_.has_value()) [[unlikely]]
     return Error{"Physical device not yet initialized"};
 
-  if (!device_.has_value())
+  if (!device_.has_value()) [[unlikely]]
     return Error{"Device not yet initialized"};
 
-  if (!queue_index_.has_value())
+  if (!queue_index_.has_value()) [[unlikely]]
     return Error{"Queue index not yet initialized"};
 
   vk::SwapchainKHR swapchain{};
@@ -516,7 +539,7 @@ auto Vulkan::CreateSwapchain() -> Result<void> {
 
   if (const auto result = device_->createSwapchainKHR(&swapchain_create_info,
                                                       nullptr, &swapchain);
-      result != vk::Result::eSuccess)
+      result != vk::Result::eSuccess) [[unlikely]]
     return Error{"Failed to create swapchain"};
 
   swapchain_ = swapchain;
@@ -565,7 +588,7 @@ auto Vulkan::CreateCommandBuffer() -> Result<void> {
 
   auto devices = device_->allocateCommandBuffers(command_buffer_allocate_info);
 
-  if (devices.empty())
+  if (devices.empty()) [[unlikely]]
     return Error{"Failed to allocate graphics command buffer"};
 
   command_buffer_ = devices.front();
@@ -583,13 +606,13 @@ auto Vulkan::CreateShaderModules(std::filesystem::path vertex_shader_path,
 
   if (const auto result = CreateVertexShaderModule(vertex_shader_path))
     vertex_shader_module_ = *result;
-  else
+  else [[unlikely]]
     return Error{std::format("Error while creating vertex shader module: {}",
                              result.error().error_message)};
 
   if (const auto result = CreateFragmentShaderModule(fragment_shader_path))
     fragment_shader_module_ = *result;
-  else
+  else [[unlikely]]
     return Error{std::format("Error while creating fragment shader module: {}",
                              result.error().error_message)};
 
@@ -599,11 +622,11 @@ auto Vulkan::CreateShaderModules(std::filesystem::path vertex_shader_path,
 auto Vulkan::CreateVertexShaderModule(std::filesystem::path shader_path)
     -> Result<vk::ShaderModule> {
 
-  if (!device_.has_value())
+  if (!device_.has_value()) [[unlikely]]
     return Error{"Device not yet initialized"};
 
   const auto code{ReadShaderCode(shader_path)};
-  if (!code.has_value())
+  if (!code.has_value()) [[unlikely]]
     return Error{std::format("Error while reading vertex shader file: {}",
                              code.error().error_message)};
 
@@ -614,7 +637,7 @@ auto Vulkan::CreateVertexShaderModule(std::filesystem::path shader_path)
 
   if (const auto result = device_->createShaderModule(
           &shader_module_create_info, nullptr, &shader_module);
-      result != vk::Result::eSuccess)
+      result != vk::Result::eSuccess) [[unlikely]]
     return Error{"Failed to create shader module"};
 
   return shader_module;
@@ -623,11 +646,11 @@ auto Vulkan::CreateVertexShaderModule(std::filesystem::path shader_path)
 auto Vulkan::CreateFragmentShaderModule(std::filesystem::path shader_path)
     -> Result<vk::ShaderModule> {
 
-  if (!device_.has_value())
+  if (!device_.has_value()) [[unlikely]]
     return Error{"Device not yet initialized"};
 
   const auto code{ReadShaderCode(shader_path)};
-  if (!code.has_value())
+  if (!code.has_value()) [[unlikely]]
     return Error{std::format("Error while reading vertex shader file: {}",
                              code.error().error_message)};
 
@@ -638,7 +661,7 @@ auto Vulkan::CreateFragmentShaderModule(std::filesystem::path shader_path)
 
   if (const auto result = device_->createShaderModule(
           &shader_module_create_info, nullptr, &shader_module);
-      result != vk::Result::eSuccess)
+      result != vk::Result::eSuccess) [[unlikely]]
     return Error{"Failed to create shader module"};
 
   return shader_module;
@@ -648,12 +671,12 @@ auto Vulkan::ReadShaderCode(std::filesystem::path shader_path)
     -> Result<std::vector<std::uint32_t>> {
 
   std::ifstream shader_file(shader_path, std::ios::binary | std::ios::ate);
-  if (!shader_file.is_open())
+  if (!shader_file.is_open()) [[unlikely]]
     return Error{"Shader file failed to open"};
 
   std::size_t code_size = shader_file.tellg();
 
-  if (code_size == 0 || code_size % 4 != 0)
+  if (code_size == 0 || code_size % 4 != 0) [[unlikely]]
     return Error{"Shader file has invalid size"};
 
   shader_file.seekg(0);
@@ -671,7 +694,7 @@ auto Vulkan::ReadShaderCode(std::filesystem::path shader_path)
 
 auto Vulkan::CreatePipelineLayout() -> Result<void> {
 
-  if (!device_.has_value())
+  if (!device_.has_value()) [[unlikely]]
     return Error{"Device not yet initialized"};
 
   vk::PipelineLayout pipeline_layout{};
@@ -681,12 +704,248 @@ auto Vulkan::CreatePipelineLayout() -> Result<void> {
 
   if (const auto result = device_->createPipelineLayout(
           &pipeline_layout_create_info, nullptr, &pipeline_layout);
-      result != vk::Result::eSuccess)
+      result != vk::Result::eSuccess) [[unlikely]]
     return Error{"Failed to create pipeline layout"};
 
   pipeline_layout_ = pipeline_layout;
 
   return {};
+}
+
+/*********************
+ * GRAPHICS PIPELINE *
+ *********************/
+
+auto Vulkan::CreateGraphicsPipeline() -> Result<void> {
+
+  if (!surface_.has_value()) [[unlikely]]
+    return Error{"Surface not yet initialized"};
+
+  if (!device_.has_value()) [[unlikely]]
+    return Error{"Device not yet initialized"};
+
+  if (!physical_device_.has_value()) [[unlikely]]
+    return Error{"Physical device not yet initialized"};
+
+  if (!pipeline_layout_.has_value()) [[unlikely]]
+    return Error{"Pipeline not yet inieialized"};
+
+  if (!vertex_shader_module_.has_value())
+    return Error{"Vertex shader module not yet initialized"};
+
+  if (!fragment_shader_module_.has_value())
+    return Error{"Fragment shader module not yet initialized"};
+
+  const auto surface_formats =
+      physical_device_->getSurfaceFormatsKHR(*surface_);
+
+  std::vector<vk::Format> formats{std::ranges::to<std::vector<vk::Format>>(
+      surface_formats |
+      std::views::transform([](auto f) { return f.format; }))};
+
+  std::array<vk::GraphicsPipelineCreateInfo, 1> create_infos{};
+  auto &create_info = create_infos.front();
+
+  create_info.setLayout(*pipeline_layout_);
+
+  std::array<vk::PipelineShaderStageCreateInfo, 2> stages{
+
+      GeneratePipelineShaderStageCreateInfo("main", *vertex_shader_module_,
+                                            vk::ShaderStageFlagBits::eVertex),
+
+      GeneratePipelineShaderStageCreateInfo("main", *fragment_shader_module_,
+                                            vk::ShaderStageFlagBits::eFragment)
+
+  };
+
+  create_info.setStageCount(stages.size());
+  create_info.setPStages(stages.data());
+
+  std::array<vk::VertexInputBindingDescription, 1>
+      vertex_input_binding_descriptions{
+          GenerateVertexInputBindingDescription()};
+  std::array<vk::VertexInputAttributeDescription, 1>
+      vertex_input_attribute_descriptions{
+          GenerateVertexInputAttributeDescription()};
+
+  const auto pipeline_vertex_input_state_create_info =
+      GeneratePipelineVertexInputStateCreateInfo(
+          vertex_input_binding_descriptions,
+          vertex_input_attribute_descriptions);
+
+  create_info.setPVertexInputState(&pipeline_vertex_input_state_create_info);
+
+  const auto pipeline_input_assembly_state_create_info =
+      GeneratePipelineInputAssemblyStateCreateInfo();
+
+  create_info.setPInputAssemblyState(
+      &pipeline_input_assembly_state_create_info);
+
+  std::array<vk::Viewport, 1> viewports{
+      vk::Viewport{-1.0f, -1.0f, 2.0f, 2.0f, 0.1f, 10.0f}};
+
+  std::array<vk::Rect2D, 1> scissors{
+      vk::Rect2D{vk::Offset2D{0, 0}, vk::Extent2D{800, 600}}};
+
+  const auto pipeline_viewport_state_create_info =
+      GeneratePipelineViewportStateCreateInfo(viewports, scissors);
+
+  create_info.setPViewportState(&pipeline_viewport_state_create_info);
+
+  const auto pipeline_rasterization_state_create_info =
+      GeneratePipelineRasterizationStateCreateInfo();
+
+  create_info.setPRasterizationState(&pipeline_rasterization_state_create_info);
+
+  const auto pipeline_multisample_state_create_info =
+      GeneratePipelineMultisampleStateCreateInfo();
+
+  create_info.setPMultisampleState(&pipeline_multisample_state_create_info);
+
+  std::vector<vk::PipelineColorBlendAttachmentState> attachments(
+      formats.size());
+
+  const auto pipeline_color_blend_state_create_info =
+      GeneratePipelineColorBlendStateCreateInfo(attachments);
+
+  create_info.setPColorBlendState(&pipeline_color_blend_state_create_info);
+
+  std::array<vk::DynamicState, 2> dynamic_states{vk::DynamicState::eViewport,
+                                                 vk::DynamicState::eScissor};
+
+  const auto pipeline_dynamic_state_create_info =
+      GeneratePipelineDynamicStateCreateInfo(dynamic_states);
+
+  create_info.setPDynamicState(&pipeline_dynamic_state_create_info);
+
+  const auto pipeline_rendering_create_info =
+      GeneratePipelineRenderingCreateInfo(formats);
+
+  create_info.setPNext(&pipeline_rendering_create_info);
+
+  vk::Pipeline pipeline;
+
+  if (const auto result = device_->createGraphicsPipelines(
+          vk::PipelineCache{}, create_infos.size(), create_infos.data(),
+          nullptr, &pipeline);
+      result != vk::Result::eSuccess)
+    return Error{std::format("Failed to create graphics pipeline: {}",
+                             static_cast<int>(result))};
+
+  graphics_pipeline_ = pipeline;
+
+  return {};
+}
+
+auto Vulkan::GeneratePipelineShaderStageCreateInfo(
+    std::string_view name, vk::ShaderModule module,
+    vk::ShaderStageFlagBits shader_stage_flag_bits) const
+    -> vk::PipelineShaderStageCreateInfo {
+
+  return {
+      {}, shader_stage_flag_bits, module, std::string(name).c_str(), nullptr};
+}
+
+auto Vulkan::GenerateVertexInputBindingDescription() const
+    -> vk::VertexInputBindingDescription {
+
+  // TODO: change hardcoded value
+  return {0, sizeof(float) * 2, vk::VertexInputRate::eVertex};
+}
+
+auto Vulkan::GenerateVertexInputAttributeDescription() const
+    -> vk::VertexInputAttributeDescription {
+
+  // TODO: change hardcoded value
+  return {0, 0, vk::Format::eR32G32Sfloat, 0};
+}
+
+auto Vulkan::GeneratePipelineVertexInputStateCreateInfo(
+    std::span<vk::VertexInputBindingDescription> binding_descriptions,
+    std::span<vk::VertexInputAttributeDescription> attribure_descriptions) const
+    -> vk::PipelineVertexInputStateCreateInfo {
+
+  return {{},
+          static_cast<std::uint32_t>(binding_descriptions.size()),
+          binding_descriptions.data(),
+          static_cast<std::uint32_t>(attribure_descriptions.size()),
+          attribure_descriptions.data()};
+}
+
+auto Vulkan::GeneratePipelineInputAssemblyStateCreateInfo() const
+    -> vk::PipelineInputAssemblyStateCreateInfo {
+
+  return {{}, vk::PrimitiveTopology::eTriangleList, {}};
+}
+
+auto Vulkan::GeneratePipelineViewportStateCreateInfo(
+    std::span<vk::Viewport> viewports, std::span<vk::Rect2D> scissors) const
+    -> vk::PipelineViewportStateCreateInfo {
+
+  return {{},
+          static_cast<std::uint32_t>(viewports.size()),
+          viewports.data(),
+          static_cast<std::uint32_t>(scissors.size()),
+          scissors.data()};
+}
+
+auto Vulkan::GeneratePipelineRasterizationStateCreateInfo() const
+    -> vk::PipelineRasterizationStateCreateInfo {
+
+  return {{},
+          vk::False,
+          vk::False,
+          vk::PolygonMode::eFill,
+          vk::CullModeFlagBits::eBack,
+          vk::FrontFace::eCounterClockwise,
+          vk::False,
+          0.0f,
+          0.0f,
+          0.0f,
+          1.0f};
+}
+
+auto Vulkan::GeneratePipelineMultisampleStateCreateInfo() const
+    -> vk::PipelineMultisampleStateCreateInfo {
+
+  return {
+      {},        vk::SampleCountFlagBits::e4,
+      vk::False, 0.0f,
+      nullptr,   vk::False,
+      vk::False,
+  };
+}
+
+auto Vulkan::GeneratePipelineColorBlendStateCreateInfo(
+    std::span<vk::PipelineColorBlendAttachmentState> attachments) const
+    -> vk::PipelineColorBlendStateCreateInfo {
+
+  return {{},
+          vk::False,
+          vk::LogicOp::eNoOp,
+          static_cast<std::uint32_t>(attachments.size()),
+          attachments.data(),
+          {0.0f, 0.0f, 0.0f, 0.0f}};
+}
+
+auto Vulkan::GeneratePipelineDynamicStateCreateInfo(
+    std::span<vk::DynamicState> dynamic_states) const
+    -> vk::PipelineDynamicStateCreateInfo {
+
+  return {{},
+          static_cast<std::uint32_t>(dynamic_states.size()),
+          dynamic_states.data()};
+}
+
+auto Vulkan::GeneratePipelineRenderingCreateInfo(
+    std::span<vk::Format> color_attachment_formats) const
+    -> vk::PipelineRenderingCreateInfo {
+
+  return {0,
+          static_cast<std::uint32_t>(color_attachment_formats.size()),
+          color_attachment_formats.data(),
+          {},
+          {}};
 }
 
 } // namespace mc
