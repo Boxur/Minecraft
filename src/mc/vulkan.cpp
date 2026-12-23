@@ -85,10 +85,19 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
     return Error{std::format("Error while creating image view: {}",
                              result.error().error_message)};
 
+  if (auto result = AllocateMemory(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while allocating memory: {}",
+                             result.error().error_message)};
+
   return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
+
+  if (device_memory_.has_value()) {
+    device_->freeMemory(*device_memory_);
+    device_memory_.reset();
+  }
 
   if (!image_views_.empty()) {
     for (auto view : image_views_)
@@ -1061,6 +1070,61 @@ auto Vulkan::CreateImageViews() -> Result<void> {
 
     image_views_.push_back(image_view);
   }
+
+  return {};
+}
+
+auto Vulkan::AllocateMemory() -> Result<void> {
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  if (!physical_device_.has_value())
+    return Error{"Physical device not yet initialized"};
+
+  if (!buffer_.has_value())
+    return Error{"Buffer not yet initialized"};
+
+  const auto memory_requirements =
+      device_->getBufferMemoryRequirements(*buffer_);
+
+  const auto physical_device_memory_properties =
+      physical_device_->getMemoryProperties2().memoryProperties;
+
+  auto memory_allocate_info = vk::MemoryAllocateInfo{memory_requirements.size};
+
+  bool found_index{};
+
+  for (auto [i, memory_type] :
+       physical_device_memory_properties.memoryTypes | std::views::enumerate) {
+
+    if ((memory_requirements.memoryTypeBits & (1 << i)) == 0)
+      continue;
+
+    if (!(memory_type.propertyFlags & vk::MemoryPropertyFlagBits::eHostVisible))
+      continue;
+
+    if (!(memory_type.propertyFlags &
+          vk::MemoryPropertyFlagBits::eHostCoherent))
+      continue;
+
+    memory_allocate_info.setMemoryTypeIndex(i);
+    found_index = true;
+    break;
+  }
+
+  if (!found_index)
+    return Error{"Could not find suitable memory type"};
+
+  vk::DeviceMemory memory;
+
+  if (const auto result =
+          device_->allocateMemory(&memory_allocate_info, nullptr, &memory);
+      result != vk::Result::eSuccess) [[unlikely]]
+    return Error{
+        std::format("Failed to allocate memory: {}", static_cast<int>(result))};
+
+  device_memory_ = memory;
 
   return {};
 }

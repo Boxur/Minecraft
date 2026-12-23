@@ -223,6 +223,12 @@ private:
 
   auto CreateImageViews() -> Result<void>;
 
+  /**********
+   * MEMORY *
+   **********/
+
+  auto AllocateMemory() -> Result<void>;
+
 private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
@@ -251,6 +257,8 @@ private:
   std::optional<vk::Pipeline> graphics_pipeline_{};
 
   std::vector<vk::ImageView> image_views_{};
+
+  std::optional<vk::DeviceMemory> device_memory_{};
 };
 
 } // namespace mc
