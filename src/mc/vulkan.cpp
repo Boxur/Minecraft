@@ -51,6 +51,10 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
     return Error{std::format("Error while creating fence: {}",
                              result.error().error_message)};
 
+  if (auto result = CreateBuffer(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating buffer: {}",
+                             result.error().error_message)};
+
   if (auto result = CreateSwapchain(); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating swapchain: {}",
                              result.error().error_message)};
@@ -69,11 +73,11 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
     return Error{std::format("Error while creating shader module: {}",
                              result.error().error_message)};
 
-  if (auto result = CreatePipelineLayout(); !result.has_value())
+  if (auto result = CreatePipelineLayout(); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating pipeline layout: {}",
                              result.error().error_message)};
 
-  if (auto result = CreateGraphicsPipeline(); !result.has_value())
+  if (auto result = CreateGraphicsPipeline(); !result.has_value()) [[unlikely]]
     return Error{std::format("Error while creating graphics pipeline: {}",
                              result.error().error_message)};
 
@@ -115,6 +119,11 @@ auto Vulkan::UnregisterX11() -> void {
   if (swapchain_.has_value()) {
     device_->destroySwapchainKHR(*swapchain_);
     swapchain_.reset();
+  }
+
+  if (buffer_.has_value()) {
+    device_->destroyBuffer(*buffer_);
+    buffer_.reset();
   }
 
   if (fence_.has_value()) {
@@ -470,6 +479,57 @@ auto Vulkan::CreateFence() -> Result<void> {
         std::format("Error creating fence: {}", static_cast<int>(result))};
 
   fence_ = fence;
+
+  return {};
+}
+
+/**********
+ * BUFFER *
+ **********/
+
+auto Vulkan::CreateBuffer() -> Result<void> {
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  if (!queue_index_.has_value())
+    return Error{"Queue index not yet initialized"};
+
+  std::vector<uint32_t> queue_family_indeces;
+  queue_family_indeces.reserve(2);
+  if (std::holds_alternative<DoubleQueueIndexes>(*queue_index_)) {
+    queue_family_indeces.emplace_back(
+        std::get<DoubleQueueIndexes>(*queue_index_).graphics_queue_index);
+    queue_family_indeces.emplace_back(
+        std::get<DoubleQueueIndexes>(*queue_index_).surface_queue_index);
+  }
+
+  const auto buffer_create_info = vk::BufferCreateInfo{
+      {},
+      6 * sizeof(float),
+      vk::BufferUsageFlagBits::eVertexBuffer,
+
+      std::holds_alternative<SingleQueueIndex>(*queue_index_)
+          ? vk::SharingMode::eExclusive
+          : vk::SharingMode::eConcurrent,
+
+      std::holds_alternative<SingleQueueIndex>(*queue_index_)
+          ? std::uint32_t{}
+          : std::uint32_t{2},
+
+      std::holds_alternative<SingleQueueIndex>(*queue_index_)
+          ? nullptr
+          : queue_family_indeces.data()};
+
+  vk::Buffer buffer{};
+
+  if (const auto result =
+          device_->createBuffer(&buffer_create_info, nullptr, &buffer);
+      result != vk::Result::eSuccess)
+    return Error{
+        std::format("Failed to create buffer: {}", static_cast<int>(result))};
+
+  buffer_ = buffer;
 
   return {};
 }

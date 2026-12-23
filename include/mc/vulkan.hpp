@@ -122,6 +122,12 @@ private:
 
   auto CreateFence() -> Result<void>;
 
+  /**********
+   * BUFFER *
+   **********/
+
+  auto CreateBuffer() -> Result<void>;
+
   /*************
    * SWAPCHAIN *
    *************/
@@ -222,6 +228,8 @@ private:
   std::optional<vk::Queue> queue_{};
 
   std::optional<vk::Fence> fence_{};
+
+  std::optional<vk::Buffer> buffer_{};
 
   std::optional<vk::SwapchainKHR> swapchain_{};
 
