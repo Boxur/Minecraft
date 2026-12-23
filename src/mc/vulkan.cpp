@@ -81,10 +81,20 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
     return Error{std::format("Error while creating graphics pipeline: {}",
                              result.error().error_message)};
 
+  if (auto result = CreateImageViews(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating image view: {}",
+                             result.error().error_message)};
+
   return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
+
+  if (!image_views_.empty()) {
+    for (auto view : image_views_)
+      device_->destroyImageView(view);
+    image_views_.clear();
+  }
 
   if (graphics_pipeline_.has_value()) {
     device_->destroyPipeline(*graphics_pipeline_);
@@ -1006,6 +1016,53 @@ auto Vulkan::GeneratePipelineRenderingCreateInfo(
           color_attachment_formats.data(),
           {},
           {}};
+}
+
+/**************
+ * IMAGE VIEW *
+ **************/
+
+auto Vulkan::CreateImageViews() -> Result<void> {
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  if (!swapchain_.has_value())
+    return Error{"Swapchain not yet initialized"};
+
+  auto swapchain_images = device_->getSwapchainImagesKHR(*swapchain_);
+
+  image_views_.clear();
+  image_views_.reserve(swapchain_images.size());
+
+  for (const auto image : swapchain_images) {
+
+    vk::ImageView image_view;
+
+    const auto image_view_create_info = vk::ImageViewCreateInfo{
+        {},
+        image,
+        vk::ImageViewType::e2D,
+        vk::Format::eB8G8R8A8Srgb,
+
+        vk::ComponentMapping{vk::ComponentSwizzle::eR, vk::ComponentSwizzle::eG,
+                             vk::ComponentSwizzle::eB,
+                             vk::ComponentSwizzle::eA},
+
+        vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
+
+    };
+
+    if (const auto result = device_->createImageView(&image_view_create_info,
+                                                     nullptr, &image_view);
+        result != vk::Result::eSuccess)
+      return Error{std::format("Failed to create image view: {}",
+                               static_cast<int>(result))};
+
+    image_views_.push_back(image_view);
+  }
+
+  return {};
 }
 
 } // namespace mc

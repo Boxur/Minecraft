@@ -217,6 +217,12 @@ private:
       std::span<vk::Format> color_attachment_formats) const
       -> vk::PipelineRenderingCreateInfo;
 
+  /**************
+   * IMAGE VIEW *
+   **************/
+
+  auto CreateImageViews() -> Result<void>;
+
 private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
@@ -243,6 +249,8 @@ private:
   std::optional<vk::PipelineLayout> pipeline_layout_{};
 
   std::optional<vk::Pipeline> graphics_pipeline_{};
+
+  std::vector<vk::ImageView> image_views_{};
 };
 
 } // namespace mc
