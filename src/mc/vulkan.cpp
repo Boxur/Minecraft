@@ -94,10 +94,29 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
     return Error{std::format("Error while binding memory to buffer: {}",
                              result.error().error_message)};
 
+  if (const auto result = MapMemory(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while mapping memory: {}",
+                             result.error().error_message)};
+
+  if (const auto result = CreateSemaphores(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while creating semaphoresc: {}",
+                             result.error().error_message)};
+
   return {};
 }
 
 auto Vulkan::UnregisterX11() -> void {
+
+  if (!semaphores_.empty()) {
+    for (auto semaphore : semaphores_)
+      device_->destroySemaphore(semaphore);
+    semaphores_.clear();
+  }
+
+  if (memory_data_ != nullptr) {
+    device_->unmapMemory(*device_memory_);
+    memory_data_ = nullptr;
+  }
 
   if (device_memory_.has_value()) {
     device_->freeMemory(*device_memory_);
@@ -1136,6 +1155,9 @@ auto Vulkan::AllocateMemory() -> Result<void> {
 
 auto Vulkan::BindMemoryToBuffer() -> Result<void> {
 
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
   if (!buffer_.has_value())
     return Error{"Buffer not yet initialized"};
 
@@ -1150,6 +1172,47 @@ auto Vulkan::BindMemoryToBuffer() -> Result<void> {
       result != vk::Result::eSuccess)
     return Error{std::format("Failed to bind memory to buffer: {}",
                              static_cast<int>(result))};
+
+  return {};
+}
+
+auto Vulkan::MapMemory() -> Result<void> {
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  if (!device_memory_.has_value())
+    return Error{"Device memory not yet initialized"};
+
+  const auto memory_map_info =
+      vk::MemoryMapInfo{{}, *device_memory_, 0, vk::WholeSize};
+
+  if (const auto result = device_->mapMemory2(&memory_map_info, &memory_data_);
+      result != vk::Result::eSuccess)
+    return Error{
+        std::format("Failed to map memory: {}", static_cast<int>(result))};
+
+  return {};
+}
+
+auto Vulkan::CreateSemaphores() -> Result<void> {
+
+  const auto semaphore_create_info = vk::SemaphoreCreateInfo{};
+
+  semaphores_.clear();
+  semaphores_.reserve(image_views_.size());
+
+  for (std::size_t i{}; i < image_views_.size(); ++i) {
+
+    vk::Semaphore semaphore;
+    if (const auto result = device_->createSemaphore(&semaphore_create_info,
+                                                     nullptr, &semaphore);
+        result == vk::Result::eSuccess)
+      semaphores_.push_back(semaphore);
+    else [[unlikely]]
+      return Error{std::format("Failed to create semaphore: {}",
+                               static_cast<int>(result))};
+  }
 
   return {};
 }

@@ -231,6 +231,14 @@ private:
 
   auto BindMemoryToBuffer() -> Result<void>;
 
+  auto MapMemory() -> Result<void>;
+
+  /**************
+   * SEMAPHORES *
+   **************/
+
+  auto CreateSemaphores() -> Result<void>;
+
 private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
@@ -262,7 +270,9 @@ private:
 
   std::optional<vk::DeviceMemory> device_memory_{};
 
-  void *memory_data{nullptr};
+  void *memory_data_{nullptr};
+
+  std::vector<vk::Semaphore> semaphores_{};
 };
 
 } // namespace mc
