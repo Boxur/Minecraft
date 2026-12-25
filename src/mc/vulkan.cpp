@@ -89,6 +89,11 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
     return Error{std::format("Error while allocating memory: {}",
                              result.error().error_message)};
 
+  if (const auto result = BindMemoryToBuffer(); !result.has_value())
+      [[unlikely]]
+    return Error{std::format("Error while binding memory to buffer: {}",
+                             result.error().error_message)};
+
   return {};
 }
 
@@ -1125,6 +1130,26 @@ auto Vulkan::AllocateMemory() -> Result<void> {
         std::format("Failed to allocate memory: {}", static_cast<int>(result))};
 
   device_memory_ = memory;
+
+  return {};
+}
+
+auto Vulkan::BindMemoryToBuffer() -> Result<void> {
+
+  if (!buffer_.has_value())
+    return Error{"Buffer not yet initialized"};
+
+  if (!device_memory_.has_value())
+    return Error{"Device memory not yet allocated"};
+
+  std::array<vk::BindBufferMemoryInfo, 1> bind_infos{
+      vk::BindBufferMemoryInfo{*buffer_, *device_memory_, 0}};
+
+  if (const auto result =
+          device_->bindBufferMemory2(bind_infos.size(), bind_infos.data());
+      result != vk::Result::eSuccess)
+    return Error{std::format("Failed to bind memory to buffer: {}",
+                             static_cast<int>(result))};
 
   return {};
 }

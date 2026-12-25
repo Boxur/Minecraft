@@ -229,6 +229,8 @@ private:
 
   auto AllocateMemory() -> Result<void>;
 
+  auto BindMemoryToBuffer() -> Result<void>;
+
 private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
@@ -259,6 +261,8 @@ private:
   std::vector<vk::ImageView> image_views_{};
 
   std::optional<vk::DeviceMemory> device_memory_{};
+
+  void *memory_data{nullptr};
 };
 
 } // namespace mc
