@@ -46,6 +46,7 @@ Window::Window(std::uint32_t width, std::uint32_t height, std::string name)
 
 Window::~Window() {
   vulkan_.UnregisterX11();
+
   XUnmapWindow(display_, window_);
   XCloseDisplay(display_);
 }
@@ -56,9 +57,19 @@ auto Window::GetNextEvent() -> XEvent {
   return event;
 }
 
+auto Window::GetPendingEventsCount() -> int { return XPending(display_); }
+
 auto Window::width() const -> std::uint32_t { return width_; }
 auto Window::height() const -> std::uint32_t { return height_; }
 auto Window::name() const -> std::string { return name_; }
 auto Window::display() const -> const Display * { return display_; }
+
+auto Window::VulkanLoopStuff() -> Result<void> {
+  if (const auto result = vulkan_.DoLoopStuff(); !result.has_value())
+    return Error{std::format("Error whild doing vulkan loop stuff: {}",
+                             result.error().error_message)};
+
+  return {};
+}
 
 } // namespace mc

@@ -239,6 +239,11 @@ private:
 
   auto CreateSemaphores() -> Result<void>;
 
+public:
+  // TEMP FOR TESTING
+
+  auto DoLoopStuff() -> Result<void>;
+
 private:
   std::optional<vk::Instance> instance_{};
   std::optional<vk::SurfaceKHR> surface_{};
@@ -266,6 +271,7 @@ private:
 
   std::optional<vk::Pipeline> graphics_pipeline_{};
 
+  std::vector<vk::Image> images_{};
   std::vector<vk::ImageView> image_views_{};
 
   std::optional<vk::DeviceMemory> device_memory_{};
@@ -273,6 +279,7 @@ private:
   void *memory_data_{nullptr};
 
   std::vector<vk::Semaphore> semaphores_{};
+  std::optional<vk::Semaphore> acquire_semaphore_{};
 };
 
 } // namespace mc

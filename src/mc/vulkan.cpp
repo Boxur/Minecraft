@@ -107,6 +107,14 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
 
 auto Vulkan::UnregisterX11() -> void {
 
+  if (device_.has_value())
+    device_->waitIdle();
+
+  if (acquire_semaphore_.has_value()) {
+    device_->destroySemaphore(*acquire_semaphore_);
+    acquire_semaphore_.reset();
+  }
+
   if (!semaphores_.empty()) {
     for (auto semaphore : semaphores_)
       device_->destroySemaphore(semaphore);
@@ -181,6 +189,7 @@ auto Vulkan::UnregisterX11() -> void {
     queue_index_.reset();
 
   if (device_.has_value()) {
+    device_->waitIdle();
     device_->destroy();
     device_.reset();
   }
@@ -451,7 +460,7 @@ auto Vulkan::ChooseGraphicsQueueFamily(
     const auto &queue_family_properties =
         queue_families[i].queueFamilyProperties;
 
-    if (queue_family_properties.queueFlags | vk::QueueFlagBits::eGraphics)
+    if (queue_family_properties.queueFlags & vk::QueueFlagBits::eGraphics)
       return i;
   }
 
@@ -511,7 +520,8 @@ auto Vulkan::CreateFence() -> Result<void> {
   if (!device_.has_value()) [[unlikely]]
     return Error{"Device not yet initialized"};
 
-  const auto fence_create_info = vk::FenceCreateInfo{};
+  const auto fence_create_info =
+      vk::FenceCreateInfo{vk::FenceCreateFlagBits::eSignaled};
 
   vk::Fence fence;
 
@@ -667,7 +677,8 @@ auto Vulkan::CreateCommandPool() -> Result<void> {
           ? std::get<SingleQueueIndex>(*queue_index_)
           : std::get<DoubleQueueIndexes>(*queue_index_).graphics_queue_index;
 
-  auto command_pool_create_info = vk::CommandPoolCreateInfo{{}, queue_index};
+  auto command_pool_create_info = vk::CommandPoolCreateInfo{
+      vk::CommandPoolCreateFlagBits::eResetCommandBuffer, queue_index};
 
   command_pool_ = device_->createCommandPool(command_pool_create_info);
 
@@ -885,7 +896,7 @@ auto Vulkan::CreateGraphicsPipeline() -> Result<void> {
       &pipeline_input_assembly_state_create_info);
 
   std::array<vk::Viewport, 1> viewports{
-      vk::Viewport{-1.0f, -1.0f, 2.0f, 2.0f, 0.1f, 10.0f}};
+      vk::Viewport{0.0f, 0.0f, 800.0f, 600.0f, 0.1f, 1.0f}};
 
   std::array<vk::Rect2D, 1> scissors{
       vk::Rect2D{vk::Offset2D{0, 0}, vk::Extent2D{800, 600}}};
@@ -905,8 +916,10 @@ auto Vulkan::CreateGraphicsPipeline() -> Result<void> {
 
   create_info.setPMultisampleState(&pipeline_multisample_state_create_info);
 
-  std::vector<vk::PipelineColorBlendAttachmentState> attachments(
-      formats.size());
+  std::vector<vk::PipelineColorBlendAttachmentState> attachments(1);
+  attachments[0].setColorWriteMask(
+      vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA);
 
   const auto pipeline_color_blend_state_create_info =
       GeneratePipelineColorBlendStateCreateInfo(attachments);
@@ -921,8 +934,10 @@ auto Vulkan::CreateGraphicsPipeline() -> Result<void> {
 
   create_info.setPDynamicState(&pipeline_dynamic_state_create_info);
 
+  std::array<vk::Format, 1> chosen_formats{vk::Format::eB8G8R8A8Srgb};
+
   const auto pipeline_rendering_create_info =
-      GeneratePipelineRenderingCreateInfo(formats);
+      GeneratePipelineRenderingCreateInfo(chosen_formats);
 
   create_info.setPNext(&pipeline_rendering_create_info);
 
@@ -1012,7 +1027,7 @@ auto Vulkan::GeneratePipelineMultisampleStateCreateInfo() const
     -> vk::PipelineMultisampleStateCreateInfo {
 
   return {
-      {},        vk::SampleCountFlagBits::e4,
+      {},        vk::SampleCountFlagBits::e1,
       vk::False, 0.0f,
       nullptr,   vk::False,
       vk::False,
@@ -1028,7 +1043,7 @@ auto Vulkan::GeneratePipelineColorBlendStateCreateInfo(
           vk::LogicOp::eNoOp,
           static_cast<std::uint32_t>(attachments.size()),
           attachments.data(),
-          {0.0f, 0.0f, 0.0f, 0.0f}};
+          {0.0f, 1.0f, 0.0f, 1.0f}};
 }
 
 auto Vulkan::GeneratePipelineDynamicStateCreateInfo(
@@ -1063,12 +1078,13 @@ auto Vulkan::CreateImageViews() -> Result<void> {
   if (!swapchain_.has_value())
     return Error{"Swapchain not yet initialized"};
 
-  auto swapchain_images = device_->getSwapchainImagesKHR(*swapchain_);
+  images_.clear();
+  images_ = device_->getSwapchainImagesKHR(*swapchain_);
 
   image_views_.clear();
-  image_views_.reserve(swapchain_images.size());
+  image_views_.reserve(images_.size());
 
-  for (const auto image : swapchain_images) {
+  for (const auto image : images_) {
 
     vk::ImageView image_view;
 
@@ -1213,6 +1229,202 @@ auto Vulkan::CreateSemaphores() -> Result<void> {
       return Error{std::format("Failed to create semaphore: {}",
                                static_cast<int>(result))};
   }
+  vk::Semaphore semaphore;
+  if (const auto result =
+          device_->createSemaphore(&semaphore_create_info, nullptr, &semaphore);
+      result == vk::Result::eSuccess)
+    acquire_semaphore_ = semaphore;
+  else [[unlikely]]
+    return Error{std::format("Failed to create semaphore: {}",
+                             static_cast<int>(result))};
+
+  return {};
+}
+auto Vulkan::DoLoopStuff() -> Result<void> {
+
+  static std::uint32_t index{};
+
+  if (!surface_.has_value())
+    return Error{"Surface not yet initialized"};
+
+  if (!device_.has_value())
+    return Error{"Device not yet initialized"};
+
+  if (!physical_device_.has_value())
+    return Error{"Physical device not yet initialized"};
+
+  if (!fence_.has_value())
+    return Error{"Fence not yet initialized"};
+
+  if (!swapchain_.has_value())
+    return Error{"Swapchain not yet initialized"};
+
+  if (!command_buffer_.has_value())
+    return Error{"Command buffer not yet initialized"};
+
+  if (!graphics_pipeline_.has_value())
+    return Error{"Graphics pipeline not yet initialized"};
+
+  if (images_.empty())
+    return Error{"Images not yet initialized"};
+
+  if (image_views_.empty())
+    return Error{"Image views not yet initialized"};
+
+  if (semaphores_.empty())
+    return Error{"Semaphores not yet initialized"};
+
+  if (!acquire_semaphore_.has_value())
+    return Error{"Acquire semaphore not yet initialized"};
+
+  if (const auto result =
+          device_->waitForFences(1, &*fence_, vk::True, 100000000);
+      result == vk::Result::eTimeout)
+    return {};
+  else if (result != vk::Result::eSuccess)
+    return Error{std::format("Error while waiting for fence: {}",
+                             static_cast<int>(result))};
+
+  if (const auto result = device_->acquireNextImageKHR(
+          *swapchain_, 100000000, *acquire_semaphore_, vk::Fence{}, &index);
+      result == vk::Result::eTimeout)
+    return {};
+  else if (result != vk::Result::eSuccess)
+    return Error{std::format("Error while acquiring image: {}",
+                             static_cast<int>(result))};
+
+  if (const auto result = device_->resetFences(1, &*fence_);
+      result != vk::Result::eSuccess)
+    return Error{std::format("Error while reseting fence: {}",
+                             static_cast<int>(result))};
+
+  command_buffer_->reset();
+
+  const auto command_buffer_begin_info = vk::CommandBufferBeginInfo{
+      vk::CommandBufferUsageFlagBits::eOneTimeSubmit, nullptr};
+
+  if (const auto result = command_buffer_->begin(&command_buffer_begin_info);
+      result != vk::Result::eSuccess)
+    return Error{std::format("Error while begining command buffer: {}",
+                             static_cast<int>(result))};
+
+  const auto first_image_memory_barrier = vk::ImageMemoryBarrier2{
+      vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+      vk::AccessFlagBits2::eNone,
+      vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+      vk::AccessFlagBits2::eColorAttachmentWrite,
+      vk::ImageLayout::eUndefined,
+      vk::ImageLayout::eColorAttachmentOptimal,
+      vk::QueueFamilyIgnored,
+      vk::QueueFamilyIgnored,
+      images_[index],
+
+      vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
+
+  };
+
+  const auto first_dependency_info = vk::DependencyInfo{
+      {}, 0, nullptr, 0, nullptr, 1, &first_image_memory_barrier};
+
+  command_buffer_->pipelineBarrier2(first_dependency_info);
+
+  static const auto physical_device_surface_capabilities =
+      physical_device_->getSurfaceCapabilitiesKHR(*surface_);
+
+  const std::array<vk::RenderingAttachmentInfo, 1> color_attachments = {
+      vk::RenderingAttachmentInfo{
+          image_views_[index],
+          vk::ImageLayout::eColorAttachmentOptimal,
+          {},
+          vk::ImageView{},
+          vk::ImageLayout::eUndefined,
+          vk::AttachmentLoadOp::eClear,
+          vk::AttachmentStoreOp::eStore,
+          vk::ClearValue{vk::ClearColorValue{1.0f, 0.0f, 0.0f, 1.0f}}}};
+
+  const auto rendering_info = vk::RenderingInfo{
+      {},
+      vk::Rect2D{vk::Offset2D{0, 0},
+                 physical_device_surface_capabilities.currentExtent},
+      1,
+      0,
+      color_attachments.size(),
+      color_attachments.data(),
+      nullptr,
+      nullptr};
+
+  command_buffer_->beginRendering(rendering_info);
+
+  command_buffer_->bindPipeline(vk::PipelineBindPoint::eGraphics,
+                                *graphics_pipeline_);
+
+  const auto viewport = vk::Viewport{0.0, 0.0, 800.0, 600.0, 0.1, 1.0};
+
+  command_buffer_->setViewport(0, 1, &viewport);
+
+  const auto scissors = vk::Rect2D{
+      vk::Offset2D{0, 0}, physical_device_surface_capabilities.currentExtent};
+
+  command_buffer_->setScissor(0, 1, &scissors);
+
+  const auto offset = vk::DeviceSize{0};
+
+  command_buffer_->bindVertexBuffers(0, 1, &*buffer_, &offset);
+
+  reinterpret_cast<float *>(memory_data_)[0] = -1.0f;
+  reinterpret_cast<float *>(memory_data_)[1] = 1.0f;
+  reinterpret_cast<float *>(memory_data_)[2] = 1.0f;
+  reinterpret_cast<float *>(memory_data_)[3] = 1.0f;
+  reinterpret_cast<float *>(memory_data_)[4] = 0.0f;
+  reinterpret_cast<float *>(memory_data_)[5] = -1.0f;
+
+  command_buffer_->draw(3, 1, 0, 0);
+
+  command_buffer_->endRendering();
+
+  const auto second_image_memory_barrier = vk::ImageMemoryBarrier2{
+      vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+      vk::AccessFlagBits2::eColorAttachmentWrite,
+      vk::PipelineStageFlagBits2::eNone,
+      vk::AccessFlagBits2::eNone,
+      vk::ImageLayout::eColorAttachmentOptimal,
+      vk::ImageLayout::ePresentSrcKHR,
+      vk::QueueFamilyIgnored,
+      vk::QueueFamilyIgnored,
+      images_[index],
+
+      vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
+
+  };
+
+  const auto second_dependency_info = vk::DependencyInfo{
+      {}, 0, nullptr, 0, nullptr, 1, &second_image_memory_barrier};
+
+  command_buffer_->pipelineBarrier2(second_dependency_info);
+
+  command_buffer_->end();
+
+  const vk::PipelineStageFlags pipeline_stage_flags =
+      vk::PipelineStageFlagBits::eAllCommands;
+
+  const auto submit_info = vk::SubmitInfo{
+      1, &*acquire_semaphore_, &pipeline_stage_flags, 1, &*command_buffer_,
+      1, &semaphores_[index]};
+
+  if (const auto result = queue_->submit(1, &submit_info, *fence_);
+      result != vk::Result::eSuccess)
+    return Error{
+        std::format("Failed to submit to queue: {}", static_cast<int>(result))};
+
+  const auto present_info =
+      vk::PresentInfoKHR{1, &semaphores_[index], 1, &*swapchain_, &index};
+
+  if (const auto result = queue_->presentKHR(&present_info);
+      result == vk::Result::eSuboptimalKHR)
+    return {};
+  else if (result != vk::Result::eSuccess)
+    return Error{
+        std::format("Failed to present: {}", static_cast<int>(result))};
 
   return {};
 }
