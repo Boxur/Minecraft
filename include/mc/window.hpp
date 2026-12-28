@@ -22,12 +22,14 @@ public:
 
   auto GetPendingEventsCount() -> int;
 
-  auto width() const -> std::uint32_t;
-  auto height() const -> std::uint32_t;
+  auto width() -> std::uint32_t &;
+  auto height() -> std::uint32_t &;
   auto name() const -> std::string;
-  auto display() const -> const Display *;
+  auto display() -> Display *;
 
   auto VulkanLoopStuff() -> Result<void>;
+
+  auto Resize() -> void;
 
 private:
   std::uint32_t width_;

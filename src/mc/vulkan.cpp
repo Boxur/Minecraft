@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,21 @@
 
 #define RBF Error{"Not implemented"}
 
+#define REQUIRE_VARIABLE(v)                                                    \
+  if (!v##_.has_value()) [[unlikely]]                                          \
+    return Error{#v " not yet initialized"};                                   \
+  auto &v = v##_.value();
+
+#define REQUIRE_VECTOR(v)                                                      \
+  if (v##_.empty()) [[unlikely]]                                               \
+    return Error{#v " not yet initialized"};                                   \
+  auto &v = v##_;
+
+#define REQUIRE_POINTER(v)                                                     \
+  if (v##_ == nullptr) [[unlikely]]                                            \
+    return Error{#v " not yet initialized"};                                   \
+  auto &v = v##_;
+
 namespace mc {
 
 Vulkan::~Vulkan() { UnregisterX11(); }
@@ -30,77 +46,95 @@ auto Vulkan::Init(std::string_view app_name, Display *display, Window window,
                   std::filesystem::path vertex_shader_path,
                   std::filesystem::path fragment_shader_path) -> Result<void> {
 
-  if (auto result = CreateInstance(app_name); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating instance: {}",
-                             result.error().error_message)};
+  if (!instance_.has_value())
+    if (auto result = CreateInstance(app_name); !result.has_value())
+        [[unlikely]]
+      return Error{std::format("Error while creating instance: {}",
+                               result.error().error_message)};
+  if (!surface_.has_value())
+    if (auto result = CreateSurface(display, window); !result.has_value())
+        [[unlikely]]
+      return Error{std::format("Error while creating surface: {}",
+                               result.error().error_message)};
+  if (!device_.has_value() || !physical_device_.has_value() ||
+      !queue_index_.has_value())
+    if (auto result = CreateDevice(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating device: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateSurface(display, window); !result.has_value())
-      [[unlikely]]
-    return Error{std::format("Error while creating surface: {}",
-                             result.error().error_message)};
+  if (!queue_.has_value())
+    if (auto result = CreateQueue(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating queue: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateDevice(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating device: {}",
-                             result.error().error_message)};
+  if (!fence_.has_value())
+    if (auto result = CreateFence(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating fence: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateQueue(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating queue: {}",
-                             result.error().error_message)};
+  if (!buffer_.has_value())
+    if (auto result = CreateBuffer(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating buffer: {}",
+                               result.error().error_message)};
+  if (!swapchain_.has_value())
+    if (auto result = CreateSwapchain(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating swapchain: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateFence(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating fence: {}",
-                             result.error().error_message)};
+  if (!command_pool_.has_value())
+    if (auto result = CreateCommandPool(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating command pool: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateBuffer(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating buffer: {}",
-                             result.error().error_message)};
+  if (!command_buffer_.has_value())
+    if (auto result = CreateCommandBuffer(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating command buffer: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateSwapchain(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating swapchain: {}",
-                             result.error().error_message)};
+  if (!vertex_shader_module_.has_value() ||
+      !fragment_shader_module_.has_value())
+    if (auto result =
+            CreateShaderModules(vertex_shader_path, fragment_shader_path);
+        !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating shader module: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateCommandPool(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating command pool: {}",
-                             result.error().error_message)};
+  if (!pipeline_layout_.has_value())
+    if (auto result = CreatePipelineLayout(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating pipeline layout: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateCommandBuffer(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating command buffer: {}",
-                             result.error().error_message)};
+  if (!graphics_pipeline_.has_value())
+    if (auto result = CreateGraphicsPipeline(); !result.has_value())
+        [[unlikely]]
+      return Error{std::format("Error while creating graphics pipeline: {}",
+                               result.error().error_message)};
 
-  if (auto result =
-          CreateShaderModules(vertex_shader_path, fragment_shader_path);
-      !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating shader module: {}",
-                             result.error().error_message)};
+  if (image_views_.empty() || images_.empty())
+    if (auto result = CreateImageViews(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while creating image view: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreatePipelineLayout(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating pipeline layout: {}",
-                             result.error().error_message)};
+  if (!device_memory_.has_value()) {
+    if (auto result = AllocateMemory(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while allocating memory: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateGraphicsPipeline(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating graphics pipeline: {}",
-                             result.error().error_message)};
+    if (const auto result = BindMemoryToBuffer(); !result.has_value())
+        [[unlikely]]
+      return Error{std::format("Error while binding memory to buffer: {}",
+                               result.error().error_message)};
 
-  if (auto result = CreateImageViews(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating image view: {}",
-                             result.error().error_message)};
+    if (const auto result = MapMemory(); !result.has_value()) [[unlikely]]
+      return Error{std::format("Error while mapping memory: {}",
+                               result.error().error_message)};
+  }
 
-  if (auto result = AllocateMemory(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while allocating memory: {}",
-                             result.error().error_message)};
-
-  if (const auto result = BindMemoryToBuffer(); !result.has_value())
-      [[unlikely]]
-    return Error{std::format("Error while binding memory to buffer: {}",
-                             result.error().error_message)};
-
-  if (const auto result = MapMemory(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while mapping memory: {}",
-                             result.error().error_message)};
-
-  if (const auto result = CreateSemaphores(); !result.has_value()) [[unlikely]]
-    return Error{std::format("Error while creating semaphoresc: {}",
-                             result.error().error_message)};
+  if (semaphores_.empty() || !acquire_semaphore_.has_value())
+    if (const auto result = CreateSemaphores(); !result.has_value())
+        [[unlikely]]
+      return Error{std::format("Error while creating semaphoresc: {}",
+                               result.error().error_message)};
 
   return {};
 }
@@ -250,15 +284,14 @@ auto Vulkan::CreateInstance(std::string_view app_name) -> Result<void> {
 
 auto Vulkan::CreateSurface(Display *display, Window window) -> Result<void> {
 
-  if (!instance_.has_value()) [[unlikely]]
-    return Error{"Instance not initialized"};
+  REQUIRE_VARIABLE(instance)
 
   vk::XlibSurfaceCreateInfoKHR create_info{{}, display, window};
 
   vk::SurfaceKHR surface{};
 
   if (auto result =
-          instance_->createXlibSurfaceKHR(&create_info, nullptr, &surface);
+          instance.createXlibSurfaceKHR(&create_info, nullptr, &surface);
       result != vk::Result::eSuccess) [[unlikely]]
 
     return Error{
@@ -274,7 +307,9 @@ auto Vulkan::CreateSurface(Display *display, Window window) -> Result<void> {
  **********/
 
 auto Vulkan::CreateDevice() -> Result<void> {
+
   const auto device_result = ChoosePhysicalDevice();
+
   if (!device_result.has_value()) [[unlikely]]
     return Error{std::format("Error while choosing physical device: {}",
                              device_result.error().error_message)};
@@ -303,6 +338,7 @@ auto Vulkan::CreateDevice() -> Result<void> {
 auto Vulkan::CreateDevice(SingleQueueIndex queue_index,
                           vk::PhysicalDevice device)
     -> std::pair<vk::Device, QueueIndex> {
+
   std::array<float, 2> queues_priorities = {1.0f, 1.0f};
 
   std::array<vk::DeviceQueueCreateInfo, 1> queue_create_infos{
@@ -333,6 +369,7 @@ auto Vulkan::CreateDevice(SingleQueueIndex queue_index,
 auto Vulkan::CreateDevice(DoubleQueueIndexes queue_indexes,
                           vk::PhysicalDevice device)
     -> std::pair<vk::Device, QueueIndex> {
+
   std::array<float, 1> graphics_queues_priorities = {1.0f};
   std::array<float, 1> surface_queues_priorities = {1.0f};
 
@@ -371,10 +408,9 @@ auto Vulkan::CreateDevice(DoubleQueueIndexes queue_indexes,
 auto Vulkan::ChoosePhysicalDevice() const -> Result<PhysicalDevice> {
   using ReturnType = decltype(ChoosePhysicalDevice());
 
-  if (!instance_.has_value()) [[unlikely]]
-    return Error{"Instance not initialized"};
+  REQUIRE_VARIABLE(instance)
 
-  auto transformed = instance_->enumeratePhysicalDevices() |
+  auto transformed = instance.enumeratePhysicalDevices() |
                      std::views::transform([this](auto physical_device) {
                        return CalculatePhysicalDeviceInfo(physical_device);
                      });
@@ -470,17 +506,42 @@ auto Vulkan::ChooseGraphicsQueueFamily(
 auto Vulkan::ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
                                       std::uint32_t queue_family_count) const
     -> Result<std::optional<std::uint32_t>> {
-  if (!surface_.has_value()) [[unlikely]]
-    return Error{"Surface not initialized"};
+
+  REQUIRE_VARIABLE(surface)
+
   for (std::uint32_t i{}; i < queue_family_count; ++i) {
 
-    vk::Bool32 supported{device.getSurfaceSupportKHR(i, *surface_)};
+    vk::Bool32 supported{device.getSurfaceSupportKHR(i, surface)};
 
     if (supported == vk::True)
       return i;
   }
 
   return {};
+}
+auto Vulkan::GetSurfaceCapabilities() -> Result<vk::SurfaceCapabilitiesKHR> {
+
+  REQUIRE_VARIABLE(surface)
+  REQUIRE_VARIABLE(physical_device)
+
+  if (surface_capabilities_.has_value())
+    return *surface_capabilities_;
+
+  vk::SurfaceCapabilitiesKHR surface_capabilities{};
+
+  if (const auto result = physical_device.getSurfaceCapabilitiesKHR(
+          surface, &surface_capabilities);
+      result != vk::Result::eSuccess) [[unlikely]]
+    return Error{std::format("Failed to get surface capabilities: {}",
+                             static_cast<int>(result))};
+
+  surface_capabilities_ = surface_capabilities;
+
+  return surface_capabilities;
+}
+
+auto Vulkan::InvalidateSurfaceCapabilities() -> void {
+  surface_capabilities_.reset();
 }
 
 /*********
@@ -489,24 +550,21 @@ auto Vulkan::ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
 
 auto Vulkan::CreateQueue() -> Result<void> {
 
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not yet initialized"};
-
-  if (!queue_index_.has_value()) [[unlikely]]
-    return Error{"Queue index not yet initialized"};
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(queue_index)
 
   const auto surface_queue_family_index =
-      std::holds_alternative<SingleQueueIndex>(*queue_index_)
-          ? std::get<SingleQueueIndex>(*queue_index_)
-          : std::get<DoubleQueueIndexes>(*queue_index_).surface_queue_index;
+      std::holds_alternative<SingleQueueIndex>(queue_index)
+          ? std::get<SingleQueueIndex>(queue_index)
+          : std::get<DoubleQueueIndexes>(queue_index).surface_queue_index;
 
   const uint32_t surface_queue_index =
-      std::holds_alternative<SingleQueueIndex>(*queue_index_) ? 0 : 1;
+      std::holds_alternative<SingleQueueIndex>(queue_index) ? 0 : 1;
 
   auto device_queue_info =
       vk::DeviceQueueInfo2{{}, surface_queue_family_index, surface_queue_index};
 
-  queue_ = device_->getQueue2(device_queue_info);
+  queue_ = device.getQueue2(device_queue_info);
 
   return {};
 }
@@ -517,8 +575,7 @@ auto Vulkan::CreateQueue() -> Result<void> {
 
 auto Vulkan::CreateFence() -> Result<void> {
 
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not yet initialized"};
+  REQUIRE_VARIABLE(device);
 
   const auto fence_create_info =
       vk::FenceCreateInfo{vk::FenceCreateFlagBits::eSignaled};
@@ -526,7 +583,7 @@ auto Vulkan::CreateFence() -> Result<void> {
   vk::Fence fence;
 
   if (const auto result =
-          device_->createFence(&fence_create_info, nullptr, &fence);
+          device.createFence(&fence_create_info, nullptr, &fence);
       result != vk::Result::eSuccess) [[unlikely]]
     return Error{
         std::format("Error creating fence: {}", static_cast<int>(result))};
@@ -542,19 +599,16 @@ auto Vulkan::CreateFence() -> Result<void> {
 
 auto Vulkan::CreateBuffer() -> Result<void> {
 
-  if (!device_.has_value())
-    return Error{"Device not yet initialized"};
-
-  if (!queue_index_.has_value())
-    return Error{"Queue index not yet initialized"};
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(queue_index)
 
   std::vector<uint32_t> queue_family_indeces;
   queue_family_indeces.reserve(2);
-  if (std::holds_alternative<DoubleQueueIndexes>(*queue_index_)) {
+  if (std::holds_alternative<DoubleQueueIndexes>(queue_index)) {
     queue_family_indeces.emplace_back(
-        std::get<DoubleQueueIndexes>(*queue_index_).graphics_queue_index);
+        std::get<DoubleQueueIndexes>(queue_index).graphics_queue_index);
     queue_family_indeces.emplace_back(
-        std::get<DoubleQueueIndexes>(*queue_index_).surface_queue_index);
+        std::get<DoubleQueueIndexes>(queue_index).surface_queue_index);
   }
 
   const auto buffer_create_info = vk::BufferCreateInfo{
@@ -562,22 +616,21 @@ auto Vulkan::CreateBuffer() -> Result<void> {
       6 * sizeof(float),
       vk::BufferUsageFlagBits::eVertexBuffer,
 
-      std::holds_alternative<SingleQueueIndex>(*queue_index_)
+      std::holds_alternative<SingleQueueIndex>(queue_index)
           ? vk::SharingMode::eExclusive
           : vk::SharingMode::eConcurrent,
 
-      std::holds_alternative<SingleQueueIndex>(*queue_index_)
-          ? std::uint32_t{}
-          : std::uint32_t{2},
+      std::holds_alternative<SingleQueueIndex>(queue_index) ? std::uint32_t{}
+                                                            : std::uint32_t{2},
 
-      std::holds_alternative<SingleQueueIndex>(*queue_index_)
+      std::holds_alternative<SingleQueueIndex>(queue_index)
           ? nullptr
           : queue_family_indeces.data()};
 
   vk::Buffer buffer{};
 
   if (const auto result =
-          device_->createBuffer(&buffer_create_info, nullptr, &buffer);
+          device.createBuffer(&buffer_create_info, nullptr, &buffer);
       result != vk::Result::eSuccess)
     return Error{
         std::format("Failed to create buffer: {}", static_cast<int>(result))};
@@ -593,38 +646,40 @@ auto Vulkan::CreateBuffer() -> Result<void> {
 
 auto Vulkan::CreateSwapchain() -> Result<void> {
 
-  if (!surface_.has_value()) [[unlikely]]
-    return Error{"Surface not yet initialized"};
-
-  if (!physical_device_.has_value()) [[unlikely]]
-    return Error{"Physical device not yet initialized"};
-
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not yet initialized"};
-
-  if (!queue_index_.has_value()) [[unlikely]]
-    return Error{"Queue index not yet initialized"};
+  REQUIRE_VARIABLE(surface)
+  REQUIRE_VARIABLE(physical_device)
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(queue_index);
 
   vk::SwapchainKHR swapchain{};
 
   auto physical_device_properties =
-      physical_device_->getSurfaceCapabilities2KHR(*surface_);
+      physical_device.getSurfaceCapabilities2KHR(surface);
   auto min_image_count =
       physical_device_properties.surfaceCapabilities.minImageCount;
-  auto extent = physical_device_properties.surfaceCapabilities.currentExtent;
+
+  vk::SurfaceCapabilitiesKHR surface_capabilities{};
+
+  if (const auto result = GetSurfaceCapabilities())
+    surface_capabilities = result.value();
+  else [[unlikely]]
+    return Error{std::format("Error while getting surface capabilities: {}",
+                             result.error().error_message)};
+
+  auto extent = surface_capabilities.currentExtent;
 
   std::vector<uint32_t> queue_family_indeces;
   queue_family_indeces.reserve(2);
-  if (std::holds_alternative<DoubleQueueIndexes>(*queue_index_)) {
+  if (std::holds_alternative<DoubleQueueIndexes>(queue_index)) {
     queue_family_indeces.emplace_back(
-        std::get<DoubleQueueIndexes>(*queue_index_).graphics_queue_index);
+        std::get<DoubleQueueIndexes>(queue_index).graphics_queue_index);
     queue_family_indeces.emplace_back(
-        std::get<DoubleQueueIndexes>(*queue_index_).surface_queue_index);
+        std::get<DoubleQueueIndexes>(queue_index).surface_queue_index);
   }
 
   const auto swapchain_create_info = vk::SwapchainCreateInfoKHR{
       {},
-      *surface_,
+      surface,
       std::max(min_image_count, uint32_t{2}),
       vk::Format::eB8G8R8A8Srgb,
       vk::ColorSpaceKHR::eSrgbNonlinear,
@@ -632,26 +687,26 @@ auto Vulkan::CreateSwapchain() -> Result<void> {
       1,
       vk::ImageUsageFlags::BitsType::eColorAttachment,
 
-      std::holds_alternative<SingleQueueIndex>(*queue_index_)
+      std::holds_alternative<SingleQueueIndex>(queue_index)
           ? vk::SharingMode::eExclusive
           : vk::SharingMode::eConcurrent,
 
-      std::holds_alternative<SingleQueueIndex>(*queue_index_) ? uint32_t{}
-                                                              : uint32_t{2},
+      std::holds_alternative<SingleQueueIndex>(queue_index) ? uint32_t{}
+                                                            : uint32_t{2},
 
       (queue_family_indeces.size() == 0) ? nullptr
                                          : queue_family_indeces.data(),
 
       vk::SurfaceTransformFlagBitsKHR::eIdentity,
       vk::CompositeAlphaFlagBitsKHR::eOpaque,
-      vk::PresentModeKHR::eFifo,
+      vk::PresentModeKHR::eImmediate,
       vk::True,
       {}
 
   };
 
-  if (const auto result = device_->createSwapchainKHR(&swapchain_create_info,
-                                                      nullptr, &swapchain);
+  if (const auto result = device.createSwapchainKHR(&swapchain_create_info,
+                                                    nullptr, &swapchain);
       result != vk::Result::eSuccess) [[unlikely]]
     return Error{"Failed to create swapchain"};
 
@@ -666,21 +721,19 @@ auto Vulkan::CreateSwapchain() -> Result<void> {
 
 auto Vulkan::CreateCommandPool() -> Result<void> {
 
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not initialized yet"};
+  REQUIRE_VARIABLE(queue_index);
+  REQUIRE_VARIABLE(device)
 
-  if (!queue_index_.has_value()) [[unlikely]]
-    return Error{"Queue indexes not found yet"};
-
-  auto queue_index =
-      std::holds_alternative<SingleQueueIndex>(*queue_index_)
-          ? std::get<SingleQueueIndex>(*queue_index_)
-          : std::get<DoubleQueueIndexes>(*queue_index_).graphics_queue_index;
+  auto extracted_queue_index =
+      std::holds_alternative<SingleQueueIndex>(queue_index)
+          ? std::get<SingleQueueIndex>(queue_index)
+          : std::get<DoubleQueueIndexes>(queue_index).graphics_queue_index;
 
   auto command_pool_create_info = vk::CommandPoolCreateInfo{
-      vk::CommandPoolCreateFlagBits::eResetCommandBuffer, queue_index};
+      vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
+      extracted_queue_index};
 
-  command_pool_ = device_->createCommandPool(command_pool_create_info);
+  command_pool_ = device.createCommandPool(command_pool_create_info);
 
   return {};
 }
@@ -691,16 +744,13 @@ auto Vulkan::CreateCommandPool() -> Result<void> {
 
 auto Vulkan::CreateCommandBuffer() -> Result<void> {
 
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not yet initialized"};
-
-  if (!command_pool_.has_value()) [[unlikely]]
-    return Error{"Graphics command pool not yet initialized"};
+  REQUIRE_VARIABLE(command_pool)
+  REQUIRE_VARIABLE(device)
 
   auto command_buffer_allocate_info = vk::CommandBufferAllocateInfo{
-      *command_pool_, vk::CommandBufferLevel::ePrimary, 1};
+      command_pool, vk::CommandBufferLevel::ePrimary, 1};
 
-  auto devices = device_->allocateCommandBuffers(command_buffer_allocate_info);
+  auto devices = device.allocateCommandBuffers(command_buffer_allocate_info);
 
   if (devices.empty()) [[unlikely]]
     return Error{"Failed to allocate graphics command buffer"};
@@ -736,8 +786,7 @@ auto Vulkan::CreateShaderModules(std::filesystem::path vertex_shader_path,
 auto Vulkan::CreateVertexShaderModule(std::filesystem::path shader_path)
     -> Result<vk::ShaderModule> {
 
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not yet initialized"};
+  REQUIRE_VARIABLE(device)
 
   const auto code{ReadShaderCode(shader_path)};
   if (!code.has_value()) [[unlikely]]
@@ -749,8 +798,8 @@ auto Vulkan::CreateVertexShaderModule(std::filesystem::path shader_path)
 
   vk::ShaderModule shader_module{};
 
-  if (const auto result = device_->createShaderModule(
-          &shader_module_create_info, nullptr, &shader_module);
+  if (const auto result = device.createShaderModule(&shader_module_create_info,
+                                                    nullptr, &shader_module);
       result != vk::Result::eSuccess) [[unlikely]]
     return Error{"Failed to create shader module"};
 
@@ -760,8 +809,7 @@ auto Vulkan::CreateVertexShaderModule(std::filesystem::path shader_path)
 auto Vulkan::CreateFragmentShaderModule(std::filesystem::path shader_path)
     -> Result<vk::ShaderModule> {
 
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not yet initialized"};
+  REQUIRE_VARIABLE(device)
 
   const auto code{ReadShaderCode(shader_path)};
   if (!code.has_value()) [[unlikely]]
@@ -773,8 +821,8 @@ auto Vulkan::CreateFragmentShaderModule(std::filesystem::path shader_path)
 
   vk::ShaderModule shader_module{};
 
-  if (const auto result = device_->createShaderModule(
-          &shader_module_create_info, nullptr, &shader_module);
+  if (const auto result = device.createShaderModule(&shader_module_create_info,
+                                                    nullptr, &shader_module);
       result != vk::Result::eSuccess) [[unlikely]]
     return Error{"Failed to create shader module"};
 
@@ -808,15 +856,14 @@ auto Vulkan::ReadShaderCode(std::filesystem::path shader_path)
 
 auto Vulkan::CreatePipelineLayout() -> Result<void> {
 
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not yet initialized"};
+  REQUIRE_VARIABLE(device)
 
   vk::PipelineLayout pipeline_layout{};
 
   const auto pipeline_layout_create_info =
       vk::PipelineLayoutCreateInfo{{}, 0, nullptr, 0, nullptr};
 
-  if (const auto result = device_->createPipelineLayout(
+  if (const auto result = device.createPipelineLayout(
           &pipeline_layout_create_info, nullptr, &pipeline_layout);
       result != vk::Result::eSuccess) [[unlikely]]
     return Error{"Failed to create pipeline layout"};
@@ -832,26 +879,14 @@ auto Vulkan::CreatePipelineLayout() -> Result<void> {
 
 auto Vulkan::CreateGraphicsPipeline() -> Result<void> {
 
-  if (!surface_.has_value()) [[unlikely]]
-    return Error{"Surface not yet initialized"};
+  REQUIRE_VARIABLE(surface)
+  REQUIRE_VARIABLE(physical_device)
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(vertex_shader_module)
+  REQUIRE_VARIABLE(fragment_shader_module)
+  REQUIRE_VARIABLE(pipeline_layout)
 
-  if (!device_.has_value()) [[unlikely]]
-    return Error{"Device not yet initialized"};
-
-  if (!physical_device_.has_value()) [[unlikely]]
-    return Error{"Physical device not yet initialized"};
-
-  if (!pipeline_layout_.has_value()) [[unlikely]]
-    return Error{"Pipeline not yet inieialized"};
-
-  if (!vertex_shader_module_.has_value())
-    return Error{"Vertex shader module not yet initialized"};
-
-  if (!fragment_shader_module_.has_value())
-    return Error{"Fragment shader module not yet initialized"};
-
-  const auto surface_formats =
-      physical_device_->getSurfaceFormatsKHR(*surface_);
+  const auto surface_formats = physical_device.getSurfaceFormatsKHR(surface);
 
   std::vector<vk::Format> formats{std::ranges::to<std::vector<vk::Format>>(
       surface_formats |
@@ -860,14 +895,14 @@ auto Vulkan::CreateGraphicsPipeline() -> Result<void> {
   std::array<vk::GraphicsPipelineCreateInfo, 1> create_infos{};
   auto &create_info = create_infos.front();
 
-  create_info.setLayout(*pipeline_layout_);
+  create_info.setLayout(pipeline_layout);
 
   std::array<vk::PipelineShaderStageCreateInfo, 2> stages{
 
-      GeneratePipelineShaderStageCreateInfo("main", *vertex_shader_module_,
+      GeneratePipelineShaderStageCreateInfo("main", vertex_shader_module,
                                             vk::ShaderStageFlagBits::eVertex),
 
-      GeneratePipelineShaderStageCreateInfo("main", *fragment_shader_module_,
+      GeneratePipelineShaderStageCreateInfo("main", fragment_shader_module,
                                             vk::ShaderStageFlagBits::eFragment)
 
   };
@@ -895,11 +930,20 @@ auto Vulkan::CreateGraphicsPipeline() -> Result<void> {
   create_info.setPInputAssemblyState(
       &pipeline_input_assembly_state_create_info);
 
-  std::array<vk::Viewport, 1> viewports{
-      vk::Viewport{0.0f, 0.0f, 800.0f, 600.0f, 0.1f, 1.0f}};
+  vk::SurfaceCapabilitiesKHR surface_capabilities;
+  if (const auto result = GetSurfaceCapabilities())
+    surface_capabilities = result.value();
+  else [[unlikely]]
+    return Error{std::format("Error while getting surface capabilities: {}",
+                             result.error().error_message)};
+
+  std::array<vk::Viewport, 1> viewports{vk::Viewport{
+      0.0f, 0.0f, static_cast<float>(surface_capabilities.currentExtent.width),
+      static_cast<float>(surface_capabilities.currentExtent.height), 0.1f,
+      1.0f}};
 
   std::array<vk::Rect2D, 1> scissors{
-      vk::Rect2D{vk::Offset2D{0, 0}, vk::Extent2D{800, 600}}};
+      vk::Rect2D{vk::Offset2D{0, 0}, surface_capabilities.currentExtent}};
 
   const auto pipeline_viewport_state_create_info =
       GeneratePipelineViewportStateCreateInfo(viewports, scissors);
@@ -943,7 +987,7 @@ auto Vulkan::CreateGraphicsPipeline() -> Result<void> {
 
   vk::Pipeline pipeline;
 
-  if (const auto result = device_->createGraphicsPipelines(
+  if (const auto result = device.createGraphicsPipelines(
           vk::PipelineCache{}, create_infos.size(), create_infos.data(),
           nullptr, &pipeline);
       result != vk::Result::eSuccess)
@@ -1072,19 +1116,18 @@ auto Vulkan::GeneratePipelineRenderingCreateInfo(
 
 auto Vulkan::CreateImageViews() -> Result<void> {
 
-  if (!device_.has_value())
-    return Error{"Device not yet initialized"};
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(swapchain)
+  auto &images = images_;
+  auto &image_views = image_views_;
 
-  if (!swapchain_.has_value())
-    return Error{"Swapchain not yet initialized"};
+  images.clear();
+  images = device.getSwapchainImagesKHR(swapchain);
 
-  images_.clear();
-  images_ = device_->getSwapchainImagesKHR(*swapchain_);
+  image_views.clear();
+  image_views.reserve(images.size());
 
-  image_views_.clear();
-  image_views_.reserve(images_.size());
-
-  for (const auto image : images_) {
+  for (const auto image : images) {
 
     vk::ImageView image_view;
 
@@ -1102,13 +1145,13 @@ auto Vulkan::CreateImageViews() -> Result<void> {
 
     };
 
-    if (const auto result = device_->createImageView(&image_view_create_info,
-                                                     nullptr, &image_view);
+    if (const auto result = device.createImageView(&image_view_create_info,
+                                                   nullptr, &image_view);
         result != vk::Result::eSuccess)
       return Error{std::format("Failed to create image view: {}",
                                static_cast<int>(result))};
 
-    image_views_.push_back(image_view);
+    image_views.push_back(image_view);
   }
 
   return {};
@@ -1116,20 +1159,14 @@ auto Vulkan::CreateImageViews() -> Result<void> {
 
 auto Vulkan::AllocateMemory() -> Result<void> {
 
-  if (!device_.has_value())
-    return Error{"Device not yet initialized"};
+  REQUIRE_VARIABLE(physical_device)
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(buffer)
 
-  if (!physical_device_.has_value())
-    return Error{"Physical device not yet initialized"};
-
-  if (!buffer_.has_value())
-    return Error{"Buffer not yet initialized"};
-
-  const auto memory_requirements =
-      device_->getBufferMemoryRequirements(*buffer_);
+  const auto memory_requirements = device.getBufferMemoryRequirements(buffer);
 
   const auto physical_device_memory_properties =
-      physical_device_->getMemoryProperties2().memoryProperties;
+      physical_device.getMemoryProperties2().memoryProperties;
 
   auto memory_allocate_info = vk::MemoryAllocateInfo{memory_requirements.size};
 
@@ -1159,7 +1196,7 @@ auto Vulkan::AllocateMemory() -> Result<void> {
   vk::DeviceMemory memory;
 
   if (const auto result =
-          device_->allocateMemory(&memory_allocate_info, nullptr, &memory);
+          device.allocateMemory(&memory_allocate_info, nullptr, &memory);
       result != vk::Result::eSuccess) [[unlikely]]
     return Error{
         std::format("Failed to allocate memory: {}", static_cast<int>(result))};
@@ -1169,22 +1206,18 @@ auto Vulkan::AllocateMemory() -> Result<void> {
   return {};
 }
 
+// I dont think this should be its own thing
 auto Vulkan::BindMemoryToBuffer() -> Result<void> {
 
-  if (!device_.has_value())
-    return Error{"Device not yet initialized"};
-
-  if (!buffer_.has_value())
-    return Error{"Buffer not yet initialized"};
-
-  if (!device_memory_.has_value())
-    return Error{"Device memory not yet allocated"};
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(buffer)
+  REQUIRE_VARIABLE(device_memory)
 
   std::array<vk::BindBufferMemoryInfo, 1> bind_infos{
-      vk::BindBufferMemoryInfo{*buffer_, *device_memory_, 0}};
+      vk::BindBufferMemoryInfo{buffer, device_memory, 0}};
 
   if (const auto result =
-          device_->bindBufferMemory2(bind_infos.size(), bind_infos.data());
+          device.bindBufferMemory2(bind_infos.size(), bind_infos.data());
       result != vk::Result::eSuccess)
     return Error{std::format("Failed to bind memory to buffer: {}",
                              static_cast<int>(result))};
@@ -1192,18 +1225,16 @@ auto Vulkan::BindMemoryToBuffer() -> Result<void> {
   return {};
 }
 
+// I dont think this should be its own thing
 auto Vulkan::MapMemory() -> Result<void> {
 
-  if (!device_.has_value())
-    return Error{"Device not yet initialized"};
-
-  if (!device_memory_.has_value())
-    return Error{"Device memory not yet initialized"};
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(device_memory)
 
   const auto memory_map_info =
-      vk::MemoryMapInfo{{}, *device_memory_, 0, vk::WholeSize};
+      vk::MemoryMapInfo{{}, device_memory, 0, vk::WholeSize};
 
-  if (const auto result = device_->mapMemory2(&memory_map_info, &memory_data_);
+  if (const auto result = device.mapMemory2(&memory_map_info, &memory_data_);
       result != vk::Result::eSuccess)
     return Error{
         std::format("Failed to map memory: {}", static_cast<int>(result))};
@@ -1213,25 +1244,30 @@ auto Vulkan::MapMemory() -> Result<void> {
 
 auto Vulkan::CreateSemaphores() -> Result<void> {
 
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VECTOR(image_views)
+
+  auto &semaphores = semaphores_;
+
   const auto semaphore_create_info = vk::SemaphoreCreateInfo{};
 
-  semaphores_.clear();
-  semaphores_.reserve(image_views_.size());
+  semaphores.clear();
+  semaphores.reserve(image_views.size());
 
-  for (std::size_t i{}; i < image_views_.size(); ++i) {
+  for (std::size_t i{}; i < image_views.size(); ++i) {
 
     vk::Semaphore semaphore;
-    if (const auto result = device_->createSemaphore(&semaphore_create_info,
-                                                     nullptr, &semaphore);
+    if (const auto result =
+            device.createSemaphore(&semaphore_create_info, nullptr, &semaphore);
         result == vk::Result::eSuccess)
-      semaphores_.push_back(semaphore);
+      semaphores.push_back(semaphore);
     else [[unlikely]]
       return Error{std::format("Failed to create semaphore: {}",
                                static_cast<int>(result))};
   }
   vk::Semaphore semaphore;
   if (const auto result =
-          device_->createSemaphore(&semaphore_create_info, nullptr, &semaphore);
+          device.createSemaphore(&semaphore_create_info, nullptr, &semaphore);
       result == vk::Result::eSuccess)
     acquire_semaphore_ = semaphore;
   else [[unlikely]]
@@ -1240,70 +1276,56 @@ auto Vulkan::CreateSemaphores() -> Result<void> {
 
   return {};
 }
-auto Vulkan::DoLoopStuff() -> Result<void> {
 
-  static std::uint32_t index{};
+auto Vulkan::BeginDraw() -> Result<void> {
 
-  if (!surface_.has_value())
-    return Error{"Surface not yet initialized"};
+  REQUIRE_VARIABLE(device)
+  REQUIRE_VARIABLE(fence)
+  REQUIRE_VARIABLE(swapchain)
+  REQUIRE_VARIABLE(command_buffer)
+  REQUIRE_VARIABLE(acquire_semaphore)
 
-  if (!device_.has_value())
-    return Error{"Device not yet initialized"};
+  REQUIRE_VECTOR(images)
+  REQUIRE_VECTOR(image_views)
 
-  if (!physical_device_.has_value())
-    return Error{"Physical device not yet initialized"};
-
-  if (!fence_.has_value())
-    return Error{"Fence not yet initialized"};
-
-  if (!swapchain_.has_value())
-    return Error{"Swapchain not yet initialized"};
-
-  if (!command_buffer_.has_value())
-    return Error{"Command buffer not yet initialized"};
-
-  if (!graphics_pipeline_.has_value())
-    return Error{"Graphics pipeline not yet initialized"};
-
-  if (images_.empty())
-    return Error{"Images not yet initialized"};
-
-  if (image_views_.empty())
-    return Error{"Image views not yet initialized"};
-
-  if (semaphores_.empty())
-    return Error{"Semaphores not yet initialized"};
-
-  if (!acquire_semaphore_.has_value())
-    return Error{"Acquire semaphore not yet initialized"};
-
-  if (const auto result =
-          device_->waitForFences(1, &*fence_, vk::True, 100000000);
+  if (const auto result = device.waitForFences(1, &fence, vk::True, 100000000);
       result == vk::Result::eTimeout)
     return {};
   else if (result != vk::Result::eSuccess)
     return Error{std::format("Error while waiting for fence: {}",
                              static_cast<int>(result))};
 
-  if (const auto result = device_->acquireNextImageKHR(
-          *swapchain_, 100000000, *acquire_semaphore_, vk::Fence{}, &index);
+  std::uint32_t index{};
+
+  if (const auto result = device.acquireNextImageKHR(
+          swapchain, 100000000, acquire_semaphore, vk::Fence{}, &index);
       result == vk::Result::eTimeout)
     return {};
-  else if (result != vk::Result::eSuccess)
+  else if (result == vk::Result::eErrorOutOfDateKHR) {
+
+    image_index_.reset();
+    return Error{std::format("Error while acquiring image: {}",
+                             static_cast<int>(result)),
+                 error_codes::out_of_date};
+  } else if (result != vk::Result::eSuccess)
     return Error{std::format("Error while acquiring image: {}",
                              static_cast<int>(result))};
 
-  if (const auto result = device_->resetFences(1, &*fence_);
+  image_index_ = index;
+
+  auto image_index = *image_index_;
+
+  if (const auto result = device.resetFences(1, &fence);
       result != vk::Result::eSuccess)
     return Error{std::format("Error while reseting fence: {}",
                              static_cast<int>(result))};
 
-  command_buffer_->reset();
+  command_buffer.reset();
 
   const auto command_buffer_begin_info = vk::CommandBufferBeginInfo{
       vk::CommandBufferUsageFlagBits::eOneTimeSubmit, nullptr};
 
-  if (const auto result = command_buffer_->begin(&command_buffer_begin_info);
+  if (const auto result = command_buffer.begin(&command_buffer_begin_info);
       result != vk::Result::eSuccess)
     return Error{std::format("Error while begining command buffer: {}",
                              static_cast<int>(result))};
@@ -1317,7 +1339,7 @@ auto Vulkan::DoLoopStuff() -> Result<void> {
       vk::ImageLayout::eColorAttachmentOptimal,
       vk::QueueFamilyIgnored,
       vk::QueueFamilyIgnored,
-      images_[index],
+      images[image_index],
 
       vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
 
@@ -1326,14 +1348,19 @@ auto Vulkan::DoLoopStuff() -> Result<void> {
   const auto first_dependency_info = vk::DependencyInfo{
       {}, 0, nullptr, 0, nullptr, 1, &first_image_memory_barrier};
 
-  command_buffer_->pipelineBarrier2(first_dependency_info);
+  command_buffer.pipelineBarrier2(first_dependency_info);
 
-  static const auto physical_device_surface_capabilities =
-      physical_device_->getSurfaceCapabilitiesKHR(*surface_);
+  vk::SurfaceCapabilitiesKHR surface_capabilities{};
+
+  if (const auto result = GetSurfaceCapabilities())
+    surface_capabilities = result.value();
+  else [[unlikely]]
+    return Error{std::format("Error while getting surface capabilities: {}",
+                             result.error().error_message)};
 
   const std::array<vk::RenderingAttachmentInfo, 1> color_attachments = {
       vk::RenderingAttachmentInfo{
-          image_views_[index],
+          image_views[image_index],
           vk::ImageLayout::eColorAttachmentOptimal,
           {},
           vk::ImageView{},
@@ -1344,8 +1371,7 @@ auto Vulkan::DoLoopStuff() -> Result<void> {
 
   const auto rendering_info = vk::RenderingInfo{
       {},
-      vk::Rect2D{vk::Offset2D{0, 0},
-                 physical_device_surface_capabilities.currentExtent},
+      vk::Rect2D{vk::Offset2D{0, 0}, surface_capabilities.currentExtent},
       1,
       0,
       color_attachments.size(),
@@ -1353,34 +1379,92 @@ auto Vulkan::DoLoopStuff() -> Result<void> {
       nullptr,
       nullptr};
 
-  command_buffer_->beginRendering(rendering_info);
+  command_buffer.beginRendering(rendering_info);
 
-  command_buffer_->bindPipeline(vk::PipelineBindPoint::eGraphics,
-                                *graphics_pipeline_);
+  return {};
+}
+auto Vulkan::BindState() -> Result<void> {
 
-  const auto viewport = vk::Viewport{0.0, 0.0, 800.0, 600.0, 0.1, 1.0};
+  REQUIRE_VARIABLE(command_buffer)
+  REQUIRE_VARIABLE(graphics_pipeline)
 
-  command_buffer_->setViewport(0, 1, &viewport);
+  vk::SurfaceCapabilitiesKHR surface_capabilities{};
 
-  const auto scissors = vk::Rect2D{
-      vk::Offset2D{0, 0}, physical_device_surface_capabilities.currentExtent};
+  if (const auto result = GetSurfaceCapabilities())
+    surface_capabilities = result.value();
+  else [[unlikely]]
+    return Error{std::format("Error while getting surface capabilities: {}",
+                             result.error().error_message)};
 
-  command_buffer_->setScissor(0, 1, &scissors);
+  command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics,
+                              graphics_pipeline);
+
+  const auto viewport = vk::Viewport{
+      0.0,
+      0.0,
+      static_cast<float>(surface_capabilities.currentExtent.width),
+      static_cast<float>(surface_capabilities.currentExtent.height),
+      0.1,
+      1.0};
+
+  command_buffer.setViewport(0, 1, &viewport);
+
+  const auto scissors =
+      vk::Rect2D{vk::Offset2D{0, 0}, surface_capabilities.currentExtent};
+
+  command_buffer.setScissor(0, 1, &scissors);
+  return {};
+}
+
+auto Vulkan::Draw() -> Result<void> {
+
+  REQUIRE_VARIABLE(buffer)
+  REQUIRE_VARIABLE(command_buffer)
+
+  REQUIRE_POINTER(memory_data)
+
+  vk::SurfaceCapabilitiesKHR surface_capabilities{};
+
+  if (const auto result = GetSurfaceCapabilities())
+    surface_capabilities = result.value();
+  else [[unlikely]]
+    return Error{std::format("Error while getting surface capabilities: {}",
+                             result.error().error_message)};
 
   const auto offset = vk::DeviceSize{0};
 
-  command_buffer_->bindVertexBuffers(0, 1, &*buffer_, &offset);
+  command_buffer.bindVertexBuffers(0, 1, &buffer, &offset);
 
-  reinterpret_cast<float *>(memory_data_)[0] = -1.0f;
-  reinterpret_cast<float *>(memory_data_)[1] = 1.0f;
-  reinterpret_cast<float *>(memory_data_)[2] = 1.0f;
-  reinterpret_cast<float *>(memory_data_)[3] = 1.0f;
-  reinterpret_cast<float *>(memory_data_)[4] = 0.0f;
-  reinterpret_cast<float *>(memory_data_)[5] = -1.0f;
+  static float time = 0;
+  time += 0.00025;
+  const float ar =
+      static_cast<float>(surface_capabilities.currentExtent.width) /
+      static_cast<float>(surface_capabilities.currentExtent.height);
+  const float pi = 3.1415926535;
+  const float scale = 1.0f;
+  reinterpret_cast<float *>(memory_data)[0] = scale * std::cos(time) / ar;
+  reinterpret_cast<float *>(memory_data)[1] = scale * std::sin(time);
+  reinterpret_cast<float *>(memory_data)[2] =
+      scale * std::cos(time + pi * 4.0f / 3.0f) / ar;
+  reinterpret_cast<float *>(memory_data)[3] =
+      scale * std::sin(time + pi * 4.0f / 3.0f);
+  reinterpret_cast<float *>(memory_data)[4] =
+      scale * std::cos(time + pi * 2.0f / 3.0f) / ar;
+  reinterpret_cast<float *>(memory_data)[5] =
+      scale * std::sin(time + pi * 2.0f / 3.0f);
 
-  command_buffer_->draw(3, 1, 0, 0);
+  command_buffer.draw(3, 1, 0, 0);
+  return {};
+}
 
-  command_buffer_->endRendering();
+auto Vulkan::EndDraw() -> Result<void> {
+
+  REQUIRE_VARIABLE(command_buffer)
+  REQUIRE_VARIABLE(image_index)
+
+  REQUIRE_VECTOR(images)
+
+  command_buffer.endRendering();
 
   const auto second_image_memory_barrier = vk::ImageMemoryBarrier2{
       vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -1391,7 +1475,7 @@ auto Vulkan::DoLoopStuff() -> Result<void> {
       vk::ImageLayout::ePresentSrcKHR,
       vk::QueueFamilyIgnored,
       vk::QueueFamilyIgnored,
-      images_[index],
+      images[image_index],
 
       vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
 
@@ -1400,33 +1484,72 @@ auto Vulkan::DoLoopStuff() -> Result<void> {
   const auto second_dependency_info = vk::DependencyInfo{
       {}, 0, nullptr, 0, nullptr, 1, &second_image_memory_barrier};
 
-  command_buffer_->pipelineBarrier2(second_dependency_info);
+  command_buffer.pipelineBarrier2(second_dependency_info);
 
-  command_buffer_->end();
+  command_buffer.end();
+  return {};
+}
+
+auto Vulkan::Present() -> Result<void> {
+  REQUIRE_VARIABLE(queue)
+  REQUIRE_VARIABLE(fence)
+  REQUIRE_VARIABLE(swapchain)
+  REQUIRE_VARIABLE(command_buffer)
+  REQUIRE_VARIABLE(acquire_semaphore)
+  REQUIRE_VARIABLE(image_index)
+
+  REQUIRE_VECTOR(semaphores)
 
   const vk::PipelineStageFlags pipeline_stage_flags =
       vk::PipelineStageFlagBits::eAllCommands;
 
   const auto submit_info = vk::SubmitInfo{
-      1, &*acquire_semaphore_, &pipeline_stage_flags, 1, &*command_buffer_,
-      1, &semaphores_[index]};
+      1, &acquire_semaphore,      &pipeline_stage_flags, 1, &command_buffer,
+      1, &semaphores[image_index]};
 
-  if (const auto result = queue_->submit(1, &submit_info, *fence_);
+  if (const auto result = queue.submit(1, &submit_info, fence);
       result != vk::Result::eSuccess)
     return Error{
         std::format("Failed to submit to queue: {}", static_cast<int>(result))};
 
-  const auto present_info =
-      vk::PresentInfoKHR{1, &semaphores_[index], 1, &*swapchain_, &index};
+  const auto present_info = vk::PresentInfoKHR{1, &semaphores[image_index], 1,
+                                               &swapchain, &image_index};
 
-  if (const auto result = queue_->presentKHR(&present_info);
+  if (const auto result = queue.presentKHR(&present_info);
       result == vk::Result::eSuboptimalKHR)
     return {};
-  else if (result != vk::Result::eSuccess)
+  else if (result == vk::Result::eErrorOutOfDateKHR) {
+
+    image_index_.reset();
+    return Error{std::format("Failed to present: {}", static_cast<int>(result)),
+                 error_codes::out_of_date};
+  } else if (result != vk::Result::eSuccess)
     return Error{
         std::format("Failed to present: {}", static_cast<int>(result))};
 
+  image_index_.reset();
   return {};
+}
+
+auto Vulkan::Resize() -> Result<void> {
+
+  REQUIRE_VARIABLE(device)
+
+  device.waitIdle();
+
+  if (swapchain_.has_value()) {
+    device.destroySwapchainKHR(*swapchain_);
+    swapchain_.reset();
+  }
+
+  if (!image_views_.empty()) {
+    for (auto view : image_views_)
+      device.destroyImageView(view);
+    image_views_.clear();
+  }
+
+  InvalidateSurfaceCapabilities();
+  return Init();
 }
 
 } // namespace mc

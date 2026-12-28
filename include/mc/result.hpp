@@ -2,6 +2,7 @@
 #define RESULT_HPP_
 
 #include <concepts>
+#include <cstdint>
 #include <expected>
 #include <initializer_list>
 #include <string>
@@ -10,6 +11,7 @@
 
 struct Error {
   std::string error_message;
+  std::uint32_t error_code{};
 };
 
 template <class T> struct Result;

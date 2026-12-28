@@ -15,6 +15,12 @@
 
 namespace mc {
 
+namespace error_codes {
+
+constexpr std::uint32_t out_of_date = 1;
+
+}
+
 class Vulkan {
   using XWindow = ::Window;
   using XDisplay = ::Display;
@@ -39,9 +45,9 @@ public:
 
   ~Vulkan();
 
-  auto Init(std::string_view app_name, XDisplay *display, XWindow window,
-            std::filesystem::path vertex_shader_path,
-            std::filesystem::path fragment_shader_path) -> Result<void>;
+  auto Init(std::string_view app_name = {}, XDisplay *display = {},
+            XWindow window = {}, std::filesystem::path vertex_shader_path = {},
+            std::filesystem::path fragment_shader_path = {}) -> Result<void>;
 
   auto UnregisterX11() -> void;
 
@@ -92,6 +98,10 @@ private:
   auto ChooseSurfaceQueueFamily(vk::PhysicalDevice device,
                                 std::uint32_t queue_family_count) const
       -> Result<std::optional<std::uint32_t>>;
+
+  auto GetSurfaceCapabilities() -> Result<vk::SurfaceCapabilitiesKHR>;
+
+  auto InvalidateSurfaceCapabilities() -> void;
 
   struct DoubleQueueIndexes {
     std::uint32_t graphics_queue_index;
@@ -240,9 +250,17 @@ private:
   auto CreateSemaphores() -> Result<void>;
 
 public:
-  // TEMP FOR TESTING
+  auto BeginDraw() -> Result<void>;
 
-  auto DoLoopStuff() -> Result<void>;
+  auto BindState() -> Result<void>;
+
+  auto Draw() -> Result<void>;
+
+  auto EndDraw() -> Result<void>;
+
+  auto Present() -> Result<void>;
+
+  auto Resize() -> Result<void>;
 
 private:
   std::optional<vk::Instance> instance_{};
@@ -251,6 +269,8 @@ private:
   std::optional<vk::PhysicalDevice> physical_device_;
   std::optional<vk::Device> device_;
   std::optional<QueueIndex> queue_index_;
+
+  std::optional<vk::SurfaceCapabilitiesKHR> surface_capabilities_{};
 
   std::optional<vk::Queue> queue_{};
 
@@ -280,6 +300,8 @@ private:
 
   std::vector<vk::Semaphore> semaphores_{};
   std::optional<vk::Semaphore> acquire_semaphore_{};
+
+  std::optional<std::uint32_t> image_index_{};
 };
 
 } // namespace mc

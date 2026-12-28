@@ -27,8 +27,10 @@ Window::Window(std::uint32_t width, std::uint32_t height, std::string name)
   XSetWMProtocols(display_, window_, &vm_delete_window_, 1);
 
   XSelectInput(display_, window_,
-               KeyPress | KeyRelease | ButtonPress | ButtonRelease |
-                   MotionNotify);
+               KeyPressMask | KeyReleaseMask | ButtonPressMask |
+                   ButtonReleaseMask |
+                   /*PointerMotionMask | */ StructureNotifyMask |
+                   SubstructureRedirectMask);
   XStoreName(display_, window_, name_.c_str());
   XMapWindow(display_, window_);
   if (const auto result =
@@ -59,17 +61,45 @@ auto Window::GetNextEvent() -> XEvent {
 
 auto Window::GetPendingEventsCount() -> int { return XPending(display_); }
 
-auto Window::width() const -> std::uint32_t { return width_; }
-auto Window::height() const -> std::uint32_t { return height_; }
+auto Window::width() -> std::uint32_t & { return width_; }
+auto Window::height() -> std::uint32_t & { return height_; }
 auto Window::name() const -> std::string { return name_; }
-auto Window::display() const -> const Display * { return display_; }
+auto Window::display() -> Display * { return display_; }
 
 auto Window::VulkanLoopStuff() -> Result<void> {
-  if (const auto result = vulkan_.DoLoopStuff(); !result.has_value())
-    return Error{std::format("Error whild doing vulkan loop stuff: {}",
+
+  if (const auto result = vulkan_.BeginDraw(); !result.has_value())
+      [[unlikely]] {
+    if (result.error().error_code == error_codes::out_of_date)
+      return {};
+    return Error{std::format("Error while beggining draw: {}",
+                             result.error().error_message)};
+  }
+
+  if (const auto result = vulkan_.BindState(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while binding state: {}",
                              result.error().error_message)};
 
+  if (const auto result = vulkan_.Draw(); !result.has_value()) [[unlikely]]
+    return Error{
+        std::format("Error while drawing: {}", result.error().error_message)};
+
+  if (const auto result = vulkan_.EndDraw(); !result.has_value()) [[unlikely]]
+    return Error{std::format("Error while ending draw: {}",
+                             result.error().error_message)};
+
+  if (const auto result = vulkan_.Present(); !result.has_value()) [[unlikely]] {
+    if (result.error().error_code == error_codes::out_of_date)
+      return {};
+    return Error{std::format("Error while presenting: {}",
+                             result.error().error_message)};
+  }
+
   return {};
+}
+auto Window::Resize() -> void {
+  if (const auto result = vulkan_.Resize(); !result.has_value())
+    std::println("Error while resizing: {}", result.error().error_message);
 }
 
 } // namespace mc
